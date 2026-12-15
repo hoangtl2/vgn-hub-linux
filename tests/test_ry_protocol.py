@@ -267,6 +267,38 @@ class TestRyMouseProtocol(unittest.TestCase):
         client._sleep_fn = lambda _sec: None  # speed up tests
         return tr, client
 
+    def test_adaptive_backoff(self):
+        tr, client = self._make_client(True)
+        delays = []
+        client._sleep_fn = delays.append
+        tr.dongle_ready_after = 44
+        client._get_dongle_data()
+        self.assertEqual(delays, [0.008, 0.012, 0.020] + [0.030] * 42)
+        delays.clear()
+        client._get_dongle_data()
+        self.assertEqual(delays, [0.008])
+
+    def test_session_versions_and_command_spacing(self):
+        for wireless in (False, True):
+            with self.subTest(wireless=wireless):
+                tr, client = self._make_client(wireless)
+                delays = []
+                client._sleep_fn = delays.append
+                first = client.read_all_state()
+                self.assertIn(0.015 if wireless else 0.005, delays)
+                self.assertNotIn(0.005 if wireless else 0.015, delays)
+                client.set_profile(1)
+                second = client.read_all_state()
+                self.assertEqual(first.firmware, second.firmware)
+                self.assertEqual(first.dongle_firmware, second.dongle_firmware)
+                for count in (1, 2):
+                    if count == 2:
+                        client.restore_factory()
+                        client.read_all_state()
+                    commands = [packet[0] for packet in tr.sent]
+                    self.assertEqual(commands.count(CMD_GET_DEVICE_INFO), count)
+                    self.assertEqual(commands.count(CMD_GET_DONGLE_INFO), count if wireless else 0)
+
     def test_crc_and_packet_framing(self) -> None:
         self.assertEqual(compute_crc(bytes([159, 0, 0, 0])), 0x60)
         self.assertEqual(compute_crc(bytes([138, 0, 0, 0, 0, 0, 0])), 0x75)

@@ -4,10 +4,16 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import shutil
+import stat
+import tempfile
 import time
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
+
+from .protocols.base import BatteryInfo
 
 CONFIG_DIR = Path.home() / ".config" / "vgn-hub-linux"
 CONFIG_FILE = CONFIG_DIR / "config.json"
@@ -259,3 +265,59 @@ def _save_config(cfg: dict[str, Any]) -> None:
         CONFIG_FILE.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     except OSError:
         pass
+
+
+def battery_cache_path() -> Path:
+    runtime = os.environ.get("XDG_RUNTIME_DIR")
+    if runtime:
+        return Path(runtime) / "vgn-hub-battery.json"
+    return Path(f"/tmp/vgn-hub-battery-{os.getuid()}.json")
+
+
+def write_battery_cache(
+    battery: BatteryInfo, hidraw_path: str, *, cache_path: Path | None = None,
+    now: float | None = None,
+) -> None:
+    path = cache_path or battery_cache_path()
+    data = {
+        "timestamp": time.time() if now is None else now,
+        "hidraw_path": hidraw_path,
+        "vid_pid": battery.vid_pid,
+        "battery_info": asdict(battery),
+    }
+    try:
+        tmp = tempfile.NamedTemporaryFile(dir=path.parent, delete=False)
+        try:
+            with tmp:
+                tmp.write(json.dumps(data).encode())
+            os.replace(tmp.name, path)
+        except OSError:
+            Path(tmp.name).unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def read_battery_cache(
+    *, max_age_sec: float = 15.0, expected_path: str | None = None,
+    cache_path: Path | None = None, now: float | None = None,
+) -> BatteryInfo | None:
+    path = cache_path or battery_cache_path()
+    try:
+        # The fallback lives in a shared directory. Avoid symlinks and FIFOs.
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as stream:
+            meta = os.fstat(fd)
+            if meta.st_uid != os.getuid() or not stat.S_ISREG(meta.st_mode) or meta.st_size > 16384:
+                return None
+            data = json.load(stream)
+        age = (time.time() if now is None else now) - data["timestamp"]
+        if not 0 <= age < max_age_sec:
+            return None
+        if expected_path is not None and data["hidraw_path"] != expected_path:
+            return None
+        battery = BatteryInfo(**data["battery_info"])
+        if battery.percent is not None and type(battery.percent) is not int:
+            return None
+        return battery
+    except (OSError, ValueError, TypeError, KeyError, OverflowError, RecursionError):
+        return None

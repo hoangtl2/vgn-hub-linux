@@ -2,7 +2,11 @@
 
 import threading
 import unittest
-from unittest.mock import Mock, call
+from dataclasses import replace
+from unittest.mock import MagicMock, Mock, call, patch
+
+from tests.test_ry_protocol import MockFeatureTransport
+from vgn_hub.transport import HidHotplugMonitor, parse_uevent_message
 
 from vgn_hub.controller import DeviceController
 from vgn_hub.protocols import ProtocolError
@@ -24,12 +28,18 @@ def snapshot():
 
 class ControllerTests(unittest.TestCase):
     def setUp(self):
+        self.cache = self.enterContext(patch("vgn_hub.controller.write_battery_cache"))
+        self.discover = Mock()
         self.events = []
         self.transport = Mock()
+        self.wired = MockFeatureTransport().info
+        self.receiver = replace(MockFeatureTransport(True).info, path="receiver")
+        self.transport.open.return_value = self.wired
         self.client = Mock()
         self.client.read_all_state.side_effect = snapshot
         self.client.decode_cached_dpi.return_value = (0, snapshot().dpi_stages)
         self.controller = DeviceController(
+            discover_fn=self.discover,
             on_event=lambda *event: self.events.append(event),
             transport_factory=Mock(return_value=self.transport),
             client_factory=Mock(return_value=self.client),
@@ -37,6 +47,42 @@ class ControllerTests(unittest.TestCase):
         self.addCleanup(self.controller.close)
         self.initial = self.controller.connect().result(2)
         self.listener = self.transport.start_event_listener.call_args.args[0]
+
+    def test_hotplug_removed_and_returned(self):
+        self.discover.return_value = [replace(self.wired, accessible=False)]
+        self.controller.handle_hotplug("remove").result(2)
+        self.assertIn(("connection_state", {"state": "disconnected", "reason": "hotplug_removed"}),
+                      self.events)
+        self.transport.close.assert_called_once()
+        self.discover.return_value = [self.receiver, self.wired]
+        self.controller.handle_hotplug("add").result(2)
+        self.controller._transport_factory.assert_called_with(device_path=self.wired.path)
+        self.assertEqual(self.controller.connection_state, "ready")
+
+    def test_switch_paths_and_restart_listener(self):
+        for device in (self.receiver, self.wired):
+            state = snapshot()
+            state.hidraw_path = device.path
+            state.is_wireless = device.is_wireless
+            self.client.read_all_state.side_effect = [state]
+            self.transport.open.return_value = device
+            self.discover.return_value = [device]
+            self.events.clear()
+            self.controller.handle_hotplug().result(2)
+            self.controller._transport_factory.assert_called_with(device_path=device.path)
+            self.assertEqual(self.events[0][0], "devices_changed")
+            self.assertEqual(self.events[0][1]["devices"][0]["path"], device.path)
+            self.assertIn(("state_synced", {"state": state.to_dict()}), self.events)
+            self.controller.handle_hotplug().result(2)
+        self.assertEqual(self.transport.start_event_listener.call_count, 3)
+        self.assertEqual(self.transport.close.call_count, 2)
+
+    def test_cache_on_sync_and_poll(self):
+        self.assertEqual(self.cache.call_args.args[1], "mock")
+        battery = BatteryInfo(70, False, False, True, "Mock", "mock")
+        self.client.get_battery.return_value = battery
+        self.controller.poll_battery().result(2)
+        self.cache.assert_called_with(battery, self.wired.path)
 
     def block_worker(self):
         entered = threading.Event()
@@ -166,3 +212,37 @@ class ControllerTests(unittest.TestCase):
         self.controller.poll_battery().result(2)
         self.assertEqual(self.controller.connection_state, "ready")
         self.assertIn(("state_synced", {"state": snapshot().to_dict()}), self.events)
+
+
+class MonitorTests(unittest.TestCase):
+    def test_parse_uevent(self):
+        raw = b"add@/devices/foo\0ACTION=add\0SUBSYSTEM=hidraw\0VALUE=a=b\0"
+        self.assertEqual(parse_uevent_message(raw),
+                         {"ACTION": "add", "SUBSYSTEM": "hidraw", "VALUE": "a=b"})
+
+    def test_debounce_only_kernel_hidraw_changes(self):
+        callback = Mock()
+        monitor = HidHotplugMonitor(callback)
+        sock = MagicMock()
+        add = b"ACTION=add\0SUBSYSTEM=hidraw\0"
+        remove = b"ACTION=remove\0SUBSYSTEM=hidraw\0"
+        sock.recvfrom.side_effect = [
+            (add, (0, 1)), (remove, (0, 1)), (add, (123, 1)),
+            (b"ACTION=add\0SUBSYSTEM=usb\0", (0, 1)),
+            (b"ACTION=change\0SUBSYSTEM=hidraw\0", (0, 1)),
+            TimeoutError(), OSError(),
+        ]
+        with patch("vgn_hub.transport.time.monotonic",
+                   side_effect=[0, 0.1, 0.1, 0.2, 0.3, 0.4, 0.44, 0.46]):
+            monitor._listen(sock)
+        callback.assert_called_once_with("remove")
+
+    @patch("vgn_hub.transport.socket.socket")
+    def test_netlink_unavailable(self, factory):
+        monitor = HidHotplugMonitor(Mock())
+        factory.return_value.bind.side_effect = PermissionError()
+        self.assertFalse(monitor.start())
+        factory.return_value.close.assert_called_once()
+        factory.side_effect = OSError()
+        self.assertFalse(monitor.start())
+        monitor.stop()

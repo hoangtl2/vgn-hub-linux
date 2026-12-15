@@ -10,10 +10,11 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any, Callable, TypeVar
 
+from .config import _serialize_device, write_battery_cache
 from .protocols import ProtocolError, RyMouseClient, create_client
 from .protocols.base import BatteryInfo, DpiStage, MacroSlot, MouseState
 from .protocols.ry_mouse import apply_local_state_update
-from .transport import FeatureHidTransport, HidDeviceInfo, TransportError, discover_devices
+from .transport import FeatureHidTransport, HidDeviceInfo, HidHotplugMonitor, TransportError, discover_devices
 
 T = TypeVar("T")
 
@@ -39,7 +40,12 @@ class DeviceController:
         on_event: Callable[[str, dict], None] | None = None,
         transport_factory=FeatureHidTransport,
         client_factory=create_client,
+        enable_hotplug: bool = False,
+        discover_fn: Callable[[], list[HidDeviceInfo]] = discover_devices,
     ) -> None:
+        self._discover = discover_fn
+        self._info: HidDeviceInfo | None = None
+        self._monitor = HidHotplugMonitor(self.handle_hotplug)
         self._on_event = on_event
         self._transport_factory = transport_factory
         self._client_factory = client_factory
@@ -53,6 +59,8 @@ class DeviceController:
         self._closed = False
         self._thread = threading.Thread(target=self._work, name="vgn-hid", daemon=True)
         self._thread.start()
+        if enable_hotplug:
+            self._monitor.start()
 
     @property
     def connection_state(self) -> str:
@@ -107,6 +115,7 @@ class DeviceController:
         with self._condition:
             self._closed = True
             self._condition.notify()
+        self._monitor.stop()
         if threading.current_thread() is not self._thread:
             self._thread.join()
 
@@ -124,7 +133,32 @@ class DeviceController:
 
     def scan_devices(self) -> Future[list[HidDeviceInfo]]:
         # Discovery briefly opens hidraw nodes to check permissions.
-        return self._submit(discover_devices)
+        return self._submit(self._discover)
+
+    def set_hotplug_enabled(self, enabled: bool) -> None:
+        if enabled:
+            self._monitor.start()
+        else:
+            self._monitor.stop()
+
+    def handle_hotplug(self, action: str = "change") -> Future[None]:
+        def rescan() -> None:
+            devices = self._discover()
+            self._emit("devices_changed", devices=[_serialize_device(d) for d in devices])
+            available = [d for d in devices if d.accessible]
+            if not available:
+                self._disconnect("hotplug_removed")
+                return
+            current = self._info
+            if current and any(
+                d.path == current.path and d.vid_pid == current.vid_pid for d in available
+            ):
+                return
+            preferred = min(available, key=lambda d: (d.is_wireless, d.path))
+            state = self._connect(preferred.path)
+            self._emit("state_synced", state=state.to_dict())
+
+        return self._submit(rescan)
 
     def connect(self, device_path: str | None = None) -> Future[MouseState]:
         return self._submit(lambda: self._connect(device_path))
@@ -134,7 +168,7 @@ class DeviceController:
         self._transition("connecting", "connect")
         try:
             transport = self._transport = self._transport_factory(device_path=path)
-            info = transport.open()
+            info = self._info = transport.open()
             self._client = self._client_factory(transport, info)
             transport.start_event_listener(lambda idx: self._on_hw_dpi_event(idx, transport))
             return self._sync()
@@ -147,7 +181,8 @@ class DeviceController:
     def disconnect(self) -> Future[None]:
         return self._submit(self._disconnect)
 
-    def _disconnect(self) -> None:
+    def _disconnect(self, reason: str = "disconnect") -> None:
+        self._info = None
         transport, self._transport = self._transport, None
         self._client = None
         self._last_state = None
@@ -155,7 +190,7 @@ class DeviceController:
             if transport is not None:
                 transport.close()
         finally:
-            self._transition("disconnected", "disconnect")
+            self._transition("disconnected", reason)
 
     def _require_client(self) -> RyMouseClient:
         if self._client is None:
@@ -167,6 +202,17 @@ class DeviceController:
 
     def _sync(self) -> MouseState:
         state = self._require_client().read_all_state()
+        if state.hidraw_path:
+            firmware = state.dongle_firmware if state.is_wireless else state.firmware
+            if not state.is_wireless and self._info:
+                firmware = self._info.bcd_device
+            battery = BatteryInfo(
+                percent=state.battery, is_wireless=state.is_wireless, is_sleep=state.is_sleep,
+                connected=True, device_name=state.device_name, vid_pid=state.vid_pid,
+                firmware=firmware,
+                note="2.4GHz Dongle" if state.is_wireless else "Wired USB",
+            )
+            write_battery_cache(battery, state.hidraw_path)
         waking = self.connection_state == "sleeping"
         if state.is_sleep:
             if self._last_state is None:
@@ -200,6 +246,8 @@ class DeviceController:
         if self._client is None:
             return None
         bat = self._client.get_battery()
+        if self._info and self._info.path:
+            write_battery_cache(bat, self._info.path)
         if self._last_state and bat.percent is not None:
             self._last_state.battery = bat.percent
         if bat.is_sleep:

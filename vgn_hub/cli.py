@@ -9,6 +9,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from . import __version__
+from .config import read_battery_cache, write_battery_cache
 from .protocols import ProtocolError, RyMouseClient, create_client
 from .protocols.base import BatteryInfo
 from .transport import FeatureHidTransport, TransportError, discover_devices
@@ -82,7 +83,7 @@ def _cmd_status(args: argparse.Namespace, device_path: str | None) -> int:
 
 
 def _cmd_battery(args: argparse.Namespace, device_path: str | None) -> int:
-    devices = discover_devices()
+    devices = discover_devices(check_access=False)
     if not devices and not device_path:
         info = BatteryInfo(
             percent=None,
@@ -102,11 +103,20 @@ def _cmd_battery(args: argparse.Namespace, device_path: str | None) -> int:
         print(info.note)
         return 1
 
-    transport, client = _open_client(device_path)
-    try:
-        info = client.get_battery()
-    finally:
-        transport.close()
+    target = next((d for d in devices if not device_path or d.path == device_path), None)
+    info = None
+    if target and not args.no_cache:
+        info = read_battery_cache(expected_path=target.path)
+        if info and info.vid_pid != target.vid_pid:
+            info = None
+    if info is None:
+        transport, client = _open_client(device_path)
+        try:
+            info = client.get_battery()
+            if transport.info:
+                write_battery_cache(info, transport.info.path)
+        finally:
+            transport.close()
 
     if args.waybar:
         print(json.dumps(info.to_waybar_json(), ensure_ascii=False))
@@ -284,6 +294,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_status.add_argument("--json", action="store_true", help="Xuất JSON")
 
     p_bat = sub.add_parser("battery", parents=[common], help="Đọc phần trăm pin chuột (hỗ trợ Waybar)")
+    p_bat.add_argument("--no-cache", action="store_true", help="Đọc pin trực tiếp từ thiết bị")
     p_bat.add_argument("--waybar", action="store_true", help="Xuất JSON cho Waybar custom module")
     p_bat.add_argument("--json", action="store_true", help="Xuất JSON đầy đủ")
 

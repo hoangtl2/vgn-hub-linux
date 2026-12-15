@@ -263,7 +263,7 @@ class VgnHubWindow(Adw.ApplicationWindow):
         self._config = _load_config()
         self._demo_mode = demo
         self._demo = DemoMouseSession()
-        self._controller = DeviceController(on_event=self._emit_event)
+        self._controller = DeviceController(on_event=self._emit_event, enable_hotplug=not demo)
         self._files = ThreadPoolExecutor(max_workers=1, thread_name_prefix="vgn-files")
         self._battery_poll: Future | None = None
         self._ready_ticks = 0
@@ -418,6 +418,7 @@ class VgnHubWindow(Adw.ApplicationWindow):
 
     def _handle_action(self, action: str, params: dict[str, Any]) -> Generator[Future, Any, dict]:
         if action == "enter_demo":
+            self._controller.set_hotplug_enabled(False)
             self._demo_mode = True
             self._selected_device_path = None
             yield self._controller.disconnect()
@@ -428,6 +429,7 @@ class VgnHubWindow(Adw.ApplicationWindow):
                 path = params.get("device_path")
                 self._selected_device_path = str(path) if path else None
                 self._demo_mode = False
+                self._controller.set_hotplug_enabled(True)
             if self._demo_mode:
                 return self._build_state_bundle(self._demo.read_state(), [])
             try:
