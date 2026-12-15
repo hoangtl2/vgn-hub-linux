@@ -5,7 +5,61 @@
   const { rpc } = app;
   const { openAddDeviceModal } = app;
 
+  function renderCrest() {
+    return `
+      <svg class="lobby-crest" viewBox="0 0 180 104" aria-hidden="true">
+        <defs>
+          <linearGradient id="lobby-rim" x1="0%" y1="100%" x2="85%" y2="0%">
+            <stop offset="0%" stop-color="var(--blade)"/>
+            <stop offset="32%" stop-color="var(--metal)"/>
+            <stop offset="48%" stop-color="var(--blade)"/>
+            <stop offset="72%" stop-color="#fff"/>
+            <stop offset="81%" stop-color="var(--blade)"/>
+            <stop offset="100%" stop-color="var(--metal)"/>
+          </linearGradient>
+        </defs>
+        <g fill="var(--blade)" fill-opacity=".14" stroke="url(#lobby-rim)"
+           stroke-width=".85" stroke-linejoin="miter" stroke-miterlimit="6">
+          <polygon points="${app.VGN_WING_POINTS}"/>
+          <polygon points="${app.VGN_WING_POINTS}" transform="translate(180 0) scale(-1 1)"/>
+        </g>
+      </svg>`;
+  }
+
+  function bindSheen(card) {
+    const enabled = window.matchMedia("(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)");
+    card.onpointermove = ev => {
+      if (!enabled.matches || ev.pointerType === "touch") return;
+      const rect = card.getBoundingClientRect();
+      card.style.setProperty("--mx", (ev.clientX - rect.left) + "px");
+      card.style.setProperty("--my", (ev.clientY - rect.top) + "px");
+    };
+    card.onpointerleave = card.onpointercancel = () => {
+      card.style.removeProperty("--mx");
+      card.style.removeProperty("--my");
+    };
+  }
+
+  function syncCrestMotion() {
+    document.getElementById("lobby-stage").classList.toggle("is-paused", document.hidden);
+  }
+  document.addEventListener("visibilitychange", syncCrestMotion);
+
+  function lobbyTier(s) {
+    return { basic: "ECO", supreme: "20K", apex: "APEX" }[app.heroTier(s)];
+  }
+
+  function patchLobbyTier() {
+    const card = document.getElementById("lobby-device-card");
+    const strip = card?.querySelector(".lobby-spec-strip");
+    if (!strip) return;
+    const tier = lobbyTier(store.state);
+    card.dataset.tier = strip.dataset.tier = tier;
+    strip.querySelector("strong").textContent = tier;
+  }
+
   function renderLobby() {
+    syncCrestMotion();
     const t = tr();
     const stage = document.getElementById("lobby-stage");
     const finish = MOUSE_FINISHES.includes(store.config.mouse_finish)
@@ -20,6 +74,7 @@
     let cardHtml = "";
     if (store.connected && store.state) {
       const s = store.state;
+      const tier = lobbyTier(s);
       const connLabel = s.is_demo
         ? t.lobby.demoConn
         : s.is_wireless
@@ -31,7 +86,7 @@
         : `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v13"/><path d="m8 11 4 4 4-4"/><rect x="8" y="17" width="8" height="4" rx="1"/></svg>`;
 
       cardHtml = `
-        <div id="lobby-device-card" class="lobby-device-card" data-finish="${finish}" role="button" tabindex="0" title="${escHtml(t.lobby.cardHint)}">
+        <div id="lobby-device-card" class="lobby-device-card" data-tier="${tier}" data-finish="${finish}" role="button" tabindex="0" title="${escHtml(t.lobby.cardHint)}">
           <div class="lobby-card-top">
             <div class="lobby-card-title">${escHtml(s.device_name)}</div>
             <div class="finish-dots">${finishDotsHtml}</div>
@@ -39,11 +94,15 @@
           </div>
 
           <div class="lobby-mouse-wrap">
-            <div class="lobby-mouse-halo" aria-hidden="true"></div>
+            ${renderCrest()}
             <img class="lobby-mouse-img" src="assets/dragonfly3-top.png" alt="${escHtml(s.device_name)}" draggable="false"/>
             <span class="lobby-cta-pill">${escHtml(t.lobby.configureCta)} →</span>
           </div>
 
+          <div class="lobby-spec lobby-spec-strip" data-tier="${tier}">
+            <span>${escHtml(s.sensor)}<br><span data-telemetry="activeDpi">${s.dpi_stages[s.active_dpi]?.x ?? 0}</span> DPI · <span data-telemetry="polling">${s.polling_hz} Hz</span></span>
+            <strong>${tier}</strong>
+          </div>
           <div class="lobby-card-status">
             <span class="lobby-status-item">
               <span class="lobby-bat-pill"><span class="lobby-bat-fill" style="width:${Math.max(10, batPct)}%"></span></span>
@@ -66,7 +125,7 @@
           </div>
 
           <div class="lobby-mouse-wrap">
-            <div class="lobby-mouse-halo" aria-hidden="true"></div>
+            ${renderCrest()}
             <img class="lobby-mouse-img" src="assets/dragonfly3-top.png" alt="Dragonfly 3 Ultra" draggable="false"/>
           </div>
 
@@ -105,6 +164,7 @@
 
     const card = document.getElementById("lobby-device-card");
     if (card) {
+      bindSheen(card);
       const enterEditor = () => {
         store.view = "editor";
         app.renderAll();
@@ -159,5 +219,5 @@
     };
   }
 
-  Object.assign(app, { renderLobby, renderDisconnected });
+  Object.assign(app, { patchLobbyTier, renderLobby, renderDisconnected });
 })();

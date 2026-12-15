@@ -4,6 +4,72 @@
   const { CODE_TO_HID, store, tr, escHtml, hidLabel, showToast } = app;
   const { rpc } = app;
 
+  function stepIcon(path) {
+    return `<svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none"
+      stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="${path}"/></svg>`;
+  }
+
+  let cancelPreview = null;
+  function stopMacroPreview() {
+    cancelPreview?.();
+    cancelPreview = null;
+  }
+
+  function renderTimeline(stage, events, t) {
+    stopMacroPreview();
+    const timeline = stage.querySelector("#macro-timeline");
+    const delays = events.map(ev => Math.max(0, Number(ev.delay_ms) || 0));
+    const total = delays.reduce((sum, delay) => sum + delay, 0);
+    timeline.innerHTML = `
+      <div class="macro-timeline-head">
+        <span>${t.lab.total}: ${total} ms · ${events.length}/63 ${t.lab.events}</span>
+        <button id="macro-preview" class="btn-secondary" ${events.length ? "" : "disabled"}>${t.macro.preview}</button>
+      </div>
+      <div class="macro-track">${events.map((ev, i) =>
+        `<i class="${ev.down ? "key-down" : "key-up"}" style="flex-grow:${delays[i] || (total ? 0 : 1)}"
+            title="#${i + 1} · ${ev.down ? t.macro.down : t.macro.up} · ${delays[i]} ms"></i>`
+      ).join("")}<span class="macro-playhead" aria-hidden="true"></span></div>`;
+
+    const button = timeline.querySelector("#macro-preview");
+    button.onclick = () => {
+      if (cancelPreview) return stopMacroPreview();
+      if (!events.length) return;
+      const head = timeline.querySelector(".macro-playhead");
+      const rows = stage.querySelectorAll(".macro-step-row");
+      const duration = Math.min(4500, Math.max(350, total));
+      // Recorded delays measure the interval preceding each event.
+      let elapsed = 0;
+      const times = delays.map(delay => total ? (elapsed += delay) / total * duration : 0);
+      const start = performance.now();
+      let frame;
+      let next = 0;
+      let first = 0;
+      button.textContent = t.macro.stopPreview;
+      head.style.left = "0%";
+      timeline.classList.add("is-previewing");
+      cancelPreview = () => {
+        cancelAnimationFrame(frame);
+        timeline.classList.remove("is-previewing");
+        button.textContent = t.macro.preview;
+        rows.forEach(row => row.classList.remove("is-playing"));
+      };
+      function tick(now) {
+        const ms = Math.max(0, now - start);
+        head.style.left = Math.min(100, ms / duration * 100) + "%";
+        while (next < times.length && times[next] <= ms) {
+          rows[next++].classList.add("is-playing");
+        }
+        while (first < next && ms >= times[first] + 140) {
+          rows[first++].classList.remove("is-playing");
+        }
+        if (ms >= duration + 140) return stopMacroPreview();
+        frame = requestAnimationFrame(tick);
+      }
+      frame = requestAnimationFrame(tick);
+    };
+  }
+
   function renderMacrosPage() {
     const t = tr();
     const stage = document.getElementById("main-stage");
@@ -14,7 +80,7 @@
       .map(
         (m) => `
       <button class="macro-slot-btn ${m.slot === store.selectedMacroSlot ? "is-active" : ""}" data-mslot="${m.slot}">
-        <span>${m.name}</span>
+        <span>${escHtml(m.name)}</span>
         <span style="opacity:0.7;">${m.events.length}</span>
       </button>`
       )
@@ -31,10 +97,13 @@
               <div class="macro-step-row">
                 <span style="width:22px;color:var(--text-dim);">#${idx + 1}</span>
                 <span style="font-weight:700;flex:1;">${label}</span>
-                <span style="color:${ev.down ? "#6ee7b7" : "#fbbf24"};width:76px;">${ev.down ? "↓ " + t.macro.down : "↑ " + t.macro.up}</span>
+                <span class="step-action ${ev.down ? "key-down" : "key-up"}">
+                  ${stepIcon(ev.down ? "M8 2v12m-5-5 5 5 5-5" : "M8 14V2M3 7l5-5 5 5")}
+                  ${ev.down ? t.macro.down : t.macro.up}
+                </span>
                 <input class="num-input" type="number" min="0" max="65535" value="${ev.delay_ms}" data-mdelay="${idx}" style="width:74px;"/>
                 <span style="font-size:11px;color:var(--text-dim);">ms</span>
-                <button class="seg-btn" data-mdel="${idx}">✕</button>
+                <button class="seg-btn" data-mdel="${idx}" aria-label="${t.lab.removeStep} ${idx + 1}">${stepIcon("M3 3l10 10M13 3 3 13")}</button>
               </div>`;
           })
           .join("")
@@ -63,6 +132,7 @@
               <input id="macro-repeat" class="num-input full-width" type="number" min="1" max="65535" style="margin-top:4px;" value="${cur.repeat}"/>
             </label>
           </div>
+          <div id="macro-timeline" class="macro-timeline"></div>
           <div class="macro-steps">${stepsHtml}</div>
         </section>
 
@@ -73,6 +143,11 @@
               <p style="font-size:12px;color:var(--text-muted);line-height:1.45;">
                 ${store.isRecording ? t.macro.recordingHint : t.macro.idleHint}
               </p>
+              ${store.isRecording ? `<div class="rec-signal">
+                <span class="rec-eq" aria-hidden="true">${[420, 570, 340, 480, 380, 530, 450]
+                  .map(ms => `<i style="animation-duration:${ms}ms"></i>`).join("")}</span>
+                <span class="rec-live">REC</span>
+              </div>` : ""}
               <button id="btn-rec-toggle" class="${store.isRecording ? "btn-danger" : "btn-primary"}" style="margin-top:12px;">
                 ${store.isRecording ? t.macro.stopRec : t.macro.startRec}
               </button>
@@ -86,6 +161,7 @@
       </div>
     `;
 
+    renderTimeline(stage, cur.events, t);
     stage.querySelectorAll("[data-mslot]").forEach((b) => {
       b.onclick = () => {
         store.isRecording = false;
@@ -104,7 +180,10 @@
 
     stage.querySelectorAll("[data-mdelay]").forEach((inp) => {
       inp.onchange = () => {
-        cur.events[Number(inp.dataset.mdelay)].delay_ms = Math.max(0, Math.min(65535, Number(inp.value) || 0));
+        const delay = Math.max(0, Math.min(65535, Math.round(Number(inp.value) || 0)));
+        inp.value = delay;
+        cur.events[Number(inp.dataset.mdelay)].delay_ms = delay;
+        renderTimeline(stage, cur.events, t);
       };
     });
 
@@ -198,5 +277,5 @@
     };
   }
 
-  Object.assign(app, { renderMacrosPage });
+  Object.assign(app, { renderMacrosPage, stopMacroPreview });
 })();

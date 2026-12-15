@@ -11,6 +11,126 @@
   const { renderMacrosPage } = app;
   const { renderSystemPage } = app;
 
+  const pages = ["keys", "dpi", "performance", "macros", "rotation", "params", "system"];
+
+  const loadouts = [
+    { id: "esports", icon: "M13 2 4 14h7l-1 8 10-12h-8z",
+      settings: { polling_hz: 4000, fps_mode: 1, latency_mode: 1, motion_sync: true } },
+    { id: "daily", icon: "M3 4h18v13H3zM8 21h8m-4-4v4",
+      settings: { polling_hz: 1000, fps_mode: 0, latency_mode: 0, sleep_seconds: 300 } },
+    { id: "eco", icon: "M5 19C0 6 15 7 21 3c0 12-5 19-16 16Zm-2 3 12-12",
+      settings: { polling_hz: 500, fps_mode: 0, latency_mode: 0, sleep_seconds: 60 } },
+  ];
+  const writes = {
+    polling_hz: ["set_polling_rate", "hz"],
+    fps_mode: ["set_fps_mode", "mode"],
+    latency_mode: ["set_latency_mode", "mode"],
+    motion_sync: ["set_motion_sync", "enabled"],
+    sleep_seconds: ["set_sleep_time", "seconds"],
+  };
+  let applying = null;
+
+  // Use the same capability-adjusted settings for display, matching and writes.
+  function getLoadouts(s) {
+    const t = tr().loadouts;
+    return loadouts.map(({ id, icon, settings }) => {
+      const target = { ...settings };
+      target.polling_hz = Math.min(target.polling_hz, s.max_polling_hz || 8000);
+      if (!s.supports_fps_20k) delete target.fps_mode;
+      if (!s.supports_latency_mode) delete target.latency_mode;
+      const hz = target.polling_hz;
+      const specs = [hz >= 1000 ? `${hz / 1000}K` : `${hz}Hz`];
+      if (target.fps_mode != null) specs.push(target.fps_mode ? "20K" : t.basic);
+      if (target.sleep_seconds) specs.push(formatSleep(target.sleep_seconds));
+      else specs.push(target.latency_mode ? t.extreme : t.sync);
+      const active = Object.entries(target).every(([key, value]) => s[key] === value);
+      return { id, icon, target, active, title: t[id], subtitle: specs.join(" · ") };
+    });
+  }
+
+  function patchLoadouts() {
+    const items = store.state && getLoadouts(store.state);
+    document.querySelectorAll("[data-loadout]").forEach(btn => {
+      const id = btn.dataset.loadout;
+      const active = Boolean(store.connected && items?.find(item => item.id === id)?.active);
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-pressed", String(active));
+      btn.classList.toggle("is-applying", applying === id);
+      btn.disabled = Boolean(applying) || !store.connected;
+    });
+  }
+
+  async function applySettings(target, id = "command") {
+    if (applying || !store.connected || !store.state) return;
+    applying = id;
+    patchLoadouts();
+    try {
+      for (const [key, value] of Object.entries(target)) {
+        const current = store.state;
+        if (current[key] === value) continue;
+        const [action, param] = writes[key];
+        const res = await rpc(action, { [param]: value });
+        // A refresh or profile change can replace the session during a write.
+        if (!store.connected || current !== store.state) return;
+        store.state = res.state;
+      }
+    } catch (err) {
+      showToast(tr().errorPrefix + err.message, true);
+      return;
+    } finally {
+      applying = null;
+      app.patchPerformance(); // Includes telemetry and Supreme mode after partial writes too.
+    }
+    showToast(tr().saved);
+  }
+
+  function applyLoadout(id) {
+    if (!store.state) return;
+    const item = getLoadouts(store.state).find(item => item.id === id);
+    if (item) return applySettings(item.target, id);
+  }
+
+  // Match --ease-out, cubic-bezier(.23, 1, .32, 1). Solve x(t) for elapsed time.
+  function easeOut(progress) {
+    let t = progress;
+    for (let i = 0; i < 4; i++) {
+      const x = t * (.69 + t * (-.42 + .73 * t));
+      t -= (x - progress) / (.69 + t * (-.84 + 2.19 * t));
+    }
+    return 1 - (1 - t) ** 3;
+  }
+
+  const rolls = new WeakMap();
+  function animateNumber(el, target, formatter = String) {
+    const previous = rolls.get(el);
+    const instant = !previous || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ||
+      typeof requestAnimationFrame !== "function";
+    if (!instant && previous.target === target) return;
+    if (previous?.frame != null) cancelAnimationFrame(previous.frame);
+    const from = instant ? target : previous.value;
+    const roll = { value: from, target };
+    rolls.set(el, roll);
+    if (from === target) {
+      el.textContent = formatter(target);
+      return;
+    }
+    const start = performance.now();
+    function tick(now) {
+      const progress = Math.min(1, Math.max(0, (now - start) / 180));
+      roll.value = Math.round(from + (target - from) * easeOut(progress));
+      el.textContent = formatter(roll.value);
+      roll.frame = progress < 1 ? requestAnimationFrame(tick) : null;
+    }
+    roll.frame = requestAnimationFrame(tick);
+  }
+
+  function syncStageMotion() {
+    if (document.hidden) app.stopMacroPreview();
+    document.getElementById("main-stage").classList.toggle("is-paused", document.hidden);
+  }
+  document.addEventListener("visibilitychange", syncStageMotion);
+  syncStageMotion();
+
   function navIcon(id) {
     const icons = {
       keys: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="2" width="12" height="20" rx="6"/><line x1="12" y1="6" x2="12" y2="10"/></svg>`,
@@ -38,8 +158,12 @@
     document.getElementById("btn-lang").textContent = store.config.lang.toUpperCase();
     document.querySelectorAll("[data-i18n]").forEach((el) => {
       const k = el.getAttribute("data-i18n");
-      if (t[k]) el.textContent = t[k];
+      const label = k.split(".").reduce((obj, key) => obj?.[key], t);
+      if (label) el.textContent = label;
     });
+    const trigger = document.getElementById("btn-cmd-palette");
+    trigger.title = t.cmd.title;
+    trigger.setAttribute("aria-label", t.cmd.title);
     applyWallpaper();
 
     patchConnection();
@@ -62,28 +186,44 @@
       demoBtn.textContent = t.tryDemo;
     }
 
-    // Left Nav
+    renderSidebar();
+    renderRightPanel();
+  }
+
+  function renderSidebar() {
+    const t = tr();
     const navList = document.getElementById("nav-list");
-    const pages = ["keys", "dpi", "performance", "macros", "rotation", "params", "system"];
     navList.innerHTML = pages
       .map(
-        (id) => `
+        (id, index) => `
       <button class="nav-item ${store.page === id ? "is-active" : ""}" data-page="${id}">
+        <span class="nav-idx" aria-hidden="true">0${index + 1}</span>
         ${navIcon(id)}
         <span>${t.nav[id]}</span>
       </button>`
       )
       .join("");
     navList.querySelectorAll("[data-page]").forEach((btn) => {
-      btn.onclick = () => {
-        store.page = btn.getAttribute("data-page");
-        renderChrome();
-        renderStage();
-      };
+      btn.onclick = () => navigate(btn.getAttribute("data-page"));
     });
+  }
 
-    // Right Profile list & Telemetry
-    renderRightPanel();
+  function navigate(page) {
+    if (store.view === "editor" && page === store.page) return;
+    store.view = "editor";
+    store.page = page;
+    renderChrome();
+    renderStage();
+    const stage = document.getElementById("main-stage");
+    stage.classList.remove("is-page-entering");
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    void stage.offsetWidth; // Restart even when navigating within the previous 200 ms.
+    stage.classList.add("is-page-entering");
+    stage.onanimationend = ev => {
+      if (ev.target === stage && ev.animationName === "page-enter") {
+        stage.classList.remove("is-page-entering");
+      }
+    };
   }
 
   // null outside a confirmed editor session so entering or reconnecting never ignites.
@@ -108,6 +248,10 @@
     const confirmed = mode === 0 || mode === 1;
     const supremeActive = mode === 1;
     const apexActive = supremeActive && store.state?.latency_mode === 1;
+    const ignite = (supremeActive && previousSupreme === false) ||
+      (apexActive && previousApex === false);
+    if (!inEditor || !confirmed) app.unmountHeroAura();
+    else app.syncHeroAura(app.heroTier(store.state), ignite);
     syncIgnition("mode-supreme-igniting", supremeActive, previousSupreme);
     syncIgnition("mode-apex-igniting", apexActive, previousApex);
     previousSupreme = confirmed ? supremeActive : null;
@@ -134,6 +278,9 @@
     pill.className = "pill " + (connecting ? "pill-muted" : !connected ? "pill-err" :
       sleeping ? "pill-sleeping" : s.is_demo ? "pill-demo" : "pill-ok");
     pill.textContent = status;
+    app.patchDiagnostics(status);
+    patchLoadouts();
+    app.refreshCommandPalette?.();
     const battery = document.getElementById("battery-pill");
     battery.hidden = !connected;
     battery.textContent = connected ? `${s.battery}%` : "--";
@@ -163,9 +310,13 @@
 
   function patchTelemetry() {
     syncSupremeMode();
+    patchLoadouts();
+    app.refreshCommandPalette?.();
     if (!store.state) return;
+    if (store.view === "lobby") app.patchLobbyTier?.();
     const values = telemetryValues(store.state);
     document.querySelectorAll("[data-telemetry]").forEach(el => {
+      if (el.dataset.telemetry === "activeDpi") return animateNumber(el, values.activeDpi);
       const value = String(values[el.dataset.telemetry]);
       if (el.textContent !== value) el.textContent = value;
     });
@@ -180,17 +331,71 @@
 
   function renderRightPanel() {
     const t = tr();
+    const list = document.getElementById("loadout-list");
     const profList = document.getElementById("profile-list");
     const telGrid = document.getElementById("telemetry-grid");
     if (store.connected && store.state) {
       const s = store.state;
       profList.innerHTML = Array.from({ length: s.profile_count }, (_, i) => `
-        <button class="profile-btn ${s.profile === i ? "is-active" : ""}" data-profile="${i}">
-          <span>${t.profileItem} ${i + 1}</span>
-          ${s.profile === i ? `<span class="dot"></span>` : ""}
-        </button>`).join("");
+        <div class="profile-row">
+          <button class="profile-btn ${s.profile === i ? "is-active" : ""}" data-profile="${i}">
+            <span>${app.escHtml(store.config.profile_names?.[i] || `${t.profileItem} ${i + 1}`)}</span>
+            ${s.profile === i ? `<span class="dot"></span>` : ""}
+          </button>
+          <button class="profile-edit" aria-label="${t.lab.renameProfile} ${i + 1}">
+            <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M4 16 16 4l4 4L8 20H4zM13 7l4 4"/>
+            </svg>
+          </button>
+        </div>`).join("");
       profList.querySelectorAll("[data-profile]").forEach((b) => {
-        b.onclick = () => mutate("set_profile", { profile: Number(b.dataset.profile) });
+        const i = Number(b.dataset.profile);
+        b.onclick = () => mutate("set_profile", { profile: i });
+        const edit = b.nextElementSibling;
+        edit.onclick = ev => {
+          ev.stopPropagation();
+          const label = b.firstElementChild;
+          const input = document.createElement("input");
+          input.className = "text-input profile-input";
+          input.value = label.textContent;
+          input.setAttribute("aria-label", t.lab.renameProfile);
+          input.onclick = e => e.stopPropagation();
+          const finish = save => {
+            input.onblur = null;
+            input.remove();
+            if (!save) return;
+            const name = Array.from(input.value.trim()).slice(0, 24).join("").trimEnd() || `Profile ${i + 1}`;
+            if (name === label.textContent) return;
+            const profile_names = Array.from({ length: 4 }, (_, n) =>
+              store.config.profile_names?.[n] || `Profile ${n + 1}`);
+            profile_names[i] = name;
+            label.textContent = name;
+            app.setUiPrefs({ profile_names });
+          };
+          input.onblur = () => finish(true);
+          input.onkeydown = e => {
+            if (e.isComposing || !["Enter", "Escape"].includes(e.key)) return;
+            e.preventDefault();
+            e.stopPropagation();
+            finish(e.key === "Enter");
+            edit.focus();
+          };
+          b.parentElement.appendChild(input);
+          input.focus();
+          input.select();
+        };
+      });
+
+      list.innerHTML = getLoadouts(s).map(({ id, title, subtitle, icon }) => `
+        <button class="loadout-card" data-loadout="${id}">
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none"
+               stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+            <path d="${icon}"/>
+          </svg>
+          <span>${title}<small>${subtitle}</small></span>
+        </button>`).join("");
+      list.querySelectorAll("[data-loadout]").forEach(btn => {
+        btn.onclick = () => applyLoadout(btn.dataset.loadout);
       });
 
       telGrid.innerHTML = Object.keys(telemetryValues(s)).map(key => `
@@ -201,12 +406,18 @@
         </div>`).join("");
       patchTelemetry();
     } else {
+      list.innerHTML = "";
       profList.innerHTML = `<div style="color:var(--text-dim);font-size:12px;">--</div>`;
       telGrid.innerHTML = `<div style="color:var(--text-dim);font-size:12px;">--</div>`;
     }
   }
 
   function renderStage() {
+    if (store.page !== "macros" || !store.connected || !store.state) {
+      app.stopMacroPreview();
+      store.isRecording = false;
+    }
+    if (store.page !== "performance" || !store.connected || !store.state) app.unmountHeroAura();
     const stage = document.getElementById("main-stage");
     if (!store.connected || !store.state) {
       stage.classList.remove("stage-split");
@@ -230,6 +441,7 @@
   function renderAll() {
     renderChrome();
     if (store.view === "lobby") {
+      app.stopMacroPreview();
       renderLobby();
     } else {
       renderStage();
@@ -242,7 +454,7 @@
 
   async function setUiPrefs(prefs) {
     Object.assign(store.config, prefs);
-    renderAll();
+    if (!prefs.profile_names) renderAll();
     try {
       await rpc("set_ui_prefs", prefs);
     } catch (_) {}
@@ -321,7 +533,35 @@
   });
 
   document.addEventListener("keydown", (ev) => {
-    if (ev.key !== "Escape" || store.isRecording) return;
+    if (store.isRecording) return;
+    if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "k") {
+      ev.preventDefault();
+      if (!ev.repeat) app.openCommandPalette();
+      return;
+    }
+    if (app.isCommandPaletteOpen?.()) {
+      return app.handleCommandKey(ev);
+    }
+    if (ev.isComposing || ev.target.isContentEditable ||
+        ev.target.closest?.("input, textarea, select")) return;
+    const modal = document.getElementById("modal-backdrop");
+    if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "r") {
+      ev.preventDefault();
+      if (!ev.repeat) refreshDevice();
+      return;
+    }
+    if (store.connected && store.view === "editor" && modal.hidden && !store.addDeviceOpen &&
+        !ev.ctrlKey && !ev.metaKey && !ev.altKey && !ev.shiftKey && /^[1-7]$/.test(ev.key)) {
+      ev.preventDefault();
+      if (!ev.repeat) document.querySelector(`[data-page="${pages[Number(ev.key) - 1]}"]`).click();
+      return;
+    }
+    if (ev.key !== "Escape") return;
+    if (!modal.hidden) {
+      ev.preventDefault();
+      document.getElementById("modal-cancel").click();
+      return;
+    }
     let handled = false;
     if (store.wallpaperOpen) {
       store.wallpaperOpen = false;
@@ -337,18 +577,15 @@
     if (handled) ev.preventDefault();
   });
 
-  document.getElementById("btn-refresh").onclick = async () => {
-    if (!store.connected) {
-      await boot();
-      return;
-    }
+  async function refreshDevice() {
     try {
       const bundle = await rpc("refresh");
       applyBundle(bundle);
     } catch (err) {
       showToast(tr().errorPrefix + err.message, true);
     }
-  };
+  }
+  document.getElementById("btn-refresh").onclick = () => store.connected ? refreshDevice() : boot();
 
   document.getElementById("btn-theme").onclick = () => {
     setUiPrefs({ theme: store.config.theme === "glass" ? "solid" : "glass" });
@@ -370,5 +607,6 @@
 
   window.addEventListener("DOMContentLoaded", boot);
 
+  Object.assign(app, { pages, navigate, animateNumber, getLoadouts, applyLoadout, applySettings });
   Object.assign(app, { renderAll, renderChrome, applyBundle, boot, setUiPrefs, syncSupremeMode, patchConnection, patchTelemetry });
 })();

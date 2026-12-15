@@ -29,6 +29,9 @@ class WebAssetTests(unittest.TestCase):
         parser.close()
         scripts = [script["src"] for script in parser.scripts]
         self.assertTrue(scripts)
+        self.assertLess(scripts.index("js/aura_canvas.js"), scripts.index("js/render_perf.js"))
+        self.assertLess(scripts.index("js/render_perf.js"), scripts.index("js/main.js"))
+        self.assertLess(scripts.index("js/command_palette.js"), scripts.index("js/main.js"))
         self.assertTrue(parser.links)
         for path in scripts + parser.links:
             with self.subTest(path=path):

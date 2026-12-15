@@ -214,9 +214,22 @@ def _serialize_device(dev: Any) -> dict[str, Any]:
     }
 
 
+DEFAULT_PROFILE_NAMES = ("Profile 1", "Profile 2", "Profile 3", "Profile 4")
+
+
+def _normalize_profile_names(raw: Any) -> list[str]:
+    names = list(DEFAULT_PROFILE_NAMES)
+    if isinstance(raw, list):
+        for i, value in enumerate(raw[:4]):
+            if isinstance(value, str):
+                names[i] = value.strip()[:24].rstrip() or names[i]
+    return names
+
+
 def _default_config() -> dict[str, Any]:
     return {
         "lang": "vi",
+        "profile_names": list(DEFAULT_PROFILE_NAMES),
         "theme": "glass",
         "mouse_finish": "obsidian",
         "wallpaper": _default_wallpaper(),
@@ -233,6 +246,7 @@ def _load_config() -> dict[str, Any]:
         if CONFIG_FILE.is_file():
             raw = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
             if isinstance(raw, dict):
+                cfg["profile_names"] = _normalize_profile_names(raw.get("profile_names"))
                 if raw.get("lang") in ("vi", "en"):
                     cfg["lang"] = raw["lang"]
                 if raw.get("theme") in ("glass", "solid"):
