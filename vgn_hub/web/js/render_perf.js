@@ -7,8 +7,8 @@
   let rotCommitTimer = null;
   function patchPerformance() {
     const s = store.state;
-    if (!s) return;
     app.patchTelemetry();
+    if (!s) return;
     const stage = document.getElementById("main-stage");
     const choices = {
       hz: s.polling_hz, fps: s.fps_mode, lod: s.lod_code,
@@ -16,7 +16,9 @@
     };
     for (const [key, value] of Object.entries(choices)) {
       stage.querySelectorAll(`[data-${key}]`).forEach(btn => {
-        btn.classList.toggle("is-active", Number(btn.dataset[key]) === value);
+        const active = Number(btn.dataset[key]) === value;
+        btn.classList.toggle("is-active", active);
+        if (key === "fps") btn.setAttribute("aria-pressed", String(active));
       });
     }
     const switches = { motion: s.motion_sync, angle: s.angle_snap, ripple: s.ripple_control };
@@ -38,8 +40,15 @@
     const stage = document.getElementById("main-stage");
     const rates = s.polling_options.length ? s.polling_options : [125, 250, 500, 1000, 2000, 4000, 8000];
 
+    // Profiles and wake events can refresh state while the same controls are mounted.
+    const hero = stage.querySelector(".perf-hero");
+    if (hero && hero.lang === store.config.lang && hero.dataset.rates === rates.join(",")) {
+      patchPerformance();
+      return;
+    }
+
     stage.innerHTML = `
-      <section class="dpi-hero">
+      <section class="dpi-hero perf-hero" lang="${store.config.lang}" data-rates="${rates.join(",")}">
         ${window.VgnMouseSvg.renderTop({ ledColor: activeLedColor(), compact: false })}
       </section>
 
@@ -68,11 +77,13 @@
             <div class="card-title">${t.perf.samplingTitle}</div>
             <div class="card-sub">${t.perf.samplingDesc}</div>
             <div class="sampling-cards">
-              <button class="mode-card ${s.fps_mode === 0 ? "is-active" : ""}" data-fps="0">
+              <button class="mode-card mode-card-basic ${s.fps_mode === 0 ? "is-active" : ""}" data-fps="0" aria-pressed="${s.fps_mode === 0}">
+                <span class="mode-badge">${t.perf.basicBadge}</span>
                 <div class="mode-card-title">${t.perf.basicTitle}</div>
                 <div class="mode-card-desc">${t.perf.basicDesc}</div>
               </button>
-              <button class="mode-card ${s.fps_mode === 1 ? "is-active" : ""}" data-fps="1">
+              <button class="mode-card mode-card-supreme ${s.fps_mode === 1 ? "is-active" : ""}" data-fps="1" aria-pressed="${s.fps_mode === 1}">
+                <span class="mode-badge">${t.perf.supremeBadge}</span>
                 <div class="mode-card-title">${t.perf.supremeTitle}</div>
                 <div class="mode-card-desc">${t.perf.supremeDesc}</div>
               </button>

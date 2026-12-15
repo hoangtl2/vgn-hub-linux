@@ -86,7 +86,15 @@
     renderRightPanel();
   }
 
+  function syncSupremeMode() {
+    const active = Boolean(store.connected && store.state?.fps_mode === 1 && store.view === "editor");
+    document.body.classList.toggle("mode-supreme", active);
+    const pill = document.getElementById("pill-supreme");
+    if (pill.hidden === active) pill.hidden = !active;
+  }
+
   function patchConnection() {
+    syncSupremeMode();
     const t = tr();
     const s = store.state;
     const connected = store.connected && s;
@@ -126,6 +134,8 @@
   }
 
   function patchTelemetry() {
+    syncSupremeMode();
+    if (!store.state) return;
     const values = telemetryValues(store.state);
     document.querySelectorAll("[data-telemetry]").forEach(el => {
       const value = String(values[el.dataset.telemetry]);
@@ -332,5 +342,5 @@
 
   window.addEventListener("DOMContentLoaded", boot);
 
-  Object.assign(app, { renderAll, renderChrome, applyBundle, boot, setUiPrefs, patchConnection, patchTelemetry });
+  Object.assign(app, { renderAll, renderChrome, applyBundle, boot, setUiPrefs, syncSupremeMode, patchConnection, patchTelemetry });
 })();
