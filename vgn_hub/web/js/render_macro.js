@@ -10,14 +10,64 @@
       <path d="${path}"/></svg>`;
   }
 
-  function timeline(events, t) {
+  let cancelPreview = null;
+  function stopMacroPreview() {
+    cancelPreview?.();
+    cancelPreview = null;
+  }
+
+  function renderTimeline(stage, events, t) {
+    stopMacroPreview();
+    const timeline = stage.querySelector("#macro-timeline");
     const delays = events.map(ev => Math.max(0, Number(ev.delay_ms) || 0));
     const total = delays.reduce((sum, delay) => sum + delay, 0);
-    return `${t.lab.total}: ${total} ms · ${events.length}/63 ${t.lab.events}
+    timeline.innerHTML = `
+      <div class="macro-timeline-head">
+        <span>${t.lab.total}: ${total} ms · ${events.length}/63 ${t.lab.events}</span>
+        <button id="macro-preview" class="btn-secondary" ${events.length ? "" : "disabled"}>${t.macro.preview}</button>
+      </div>
       <div class="macro-track">${events.map((ev, i) =>
         `<i class="${ev.down ? "key-down" : "key-up"}" style="flex-grow:${delays[i] || (total ? 0 : 1)}"
             title="#${i + 1} · ${ev.down ? t.macro.down : t.macro.up} · ${delays[i]} ms"></i>`
-      ).join("")}</div>`;
+      ).join("")}<span class="macro-playhead" aria-hidden="true"></span></div>`;
+
+    const button = timeline.querySelector("#macro-preview");
+    button.onclick = () => {
+      if (cancelPreview) return stopMacroPreview();
+      if (!events.length) return;
+      const head = timeline.querySelector(".macro-playhead");
+      const rows = stage.querySelectorAll(".macro-step-row");
+      const duration = Math.min(4500, Math.max(350, total));
+      // Recorded delays measure the interval preceding each event.
+      let elapsed = 0;
+      const times = delays.map(delay => total ? (elapsed += delay) / total * duration : 0);
+      const start = performance.now();
+      let frame;
+      let next = 0;
+      let first = 0;
+      button.textContent = t.macro.stopPreview;
+      head.style.left = "0%";
+      timeline.classList.add("is-previewing");
+      cancelPreview = () => {
+        cancelAnimationFrame(frame);
+        timeline.classList.remove("is-previewing");
+        button.textContent = t.macro.preview;
+        rows.forEach(row => row.classList.remove("is-playing"));
+      };
+      function tick(now) {
+        const ms = Math.max(0, now - start);
+        head.style.left = Math.min(100, ms / duration * 100) + "%";
+        while (next < times.length && times[next] <= ms) {
+          rows[next++].classList.add("is-playing");
+        }
+        while (first < next && ms >= times[first] + 140) {
+          rows[first++].classList.remove("is-playing");
+        }
+        if (ms >= duration + 140) return stopMacroPreview();
+        frame = requestAnimationFrame(tick);
+      }
+      frame = requestAnimationFrame(tick);
+    };
   }
 
   function renderMacrosPage() {
@@ -82,7 +132,7 @@
               <input id="macro-repeat" class="num-input full-width" type="number" min="1" max="65535" style="margin-top:4px;" value="${cur.repeat}"/>
             </label>
           </div>
-          <div id="macro-timeline">${timeline(cur.events, t)}</div>
+          <div id="macro-timeline" class="macro-timeline"></div>
           <div class="macro-steps">${stepsHtml}</div>
         </section>
 
@@ -93,6 +143,11 @@
               <p style="font-size:12px;color:var(--text-muted);line-height:1.45;">
                 ${store.isRecording ? t.macro.recordingHint : t.macro.idleHint}
               </p>
+              ${store.isRecording ? `<div class="rec-signal">
+                <span class="rec-eq" aria-hidden="true">${[420, 570, 340, 480, 380, 530, 450]
+                  .map(ms => `<i style="animation-duration:${ms}ms"></i>`).join("")}</span>
+                <span class="rec-live">REC</span>
+              </div>` : ""}
               <button id="btn-rec-toggle" class="${store.isRecording ? "btn-danger" : "btn-primary"}" style="margin-top:12px;">
                 ${store.isRecording ? t.macro.stopRec : t.macro.startRec}
               </button>
@@ -106,6 +161,7 @@
       </div>
     `;
 
+    renderTimeline(stage, cur.events, t);
     stage.querySelectorAll("[data-mslot]").forEach((b) => {
       b.onclick = () => {
         store.isRecording = false;
@@ -127,7 +183,7 @@
         const delay = Math.max(0, Math.min(65535, Math.round(Number(inp.value) || 0)));
         inp.value = delay;
         cur.events[Number(inp.dataset.mdelay)].delay_ms = delay;
-        stage.querySelector("#macro-timeline").innerHTML = timeline(cur.events, t);
+        renderTimeline(stage, cur.events, t);
       };
     });
 
@@ -221,5 +277,5 @@
     };
   }
 
-  Object.assign(app, { renderMacrosPage });
+  Object.assign(app, { renderMacrosPage, stopMacroPreview });
 })();

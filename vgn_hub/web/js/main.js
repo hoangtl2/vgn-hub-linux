@@ -14,6 +14,7 @@
   const pages = ["keys", "dpi", "performance", "macros", "rotation", "params", "system"];
 
   function syncStageMotion() {
+    if (document.hidden) app.stopMacroPreview();
     document.getElementById("main-stage").classList.toggle("is-paused", document.hidden);
   }
   document.addEventListener("visibilitychange", syncStageMotion);
@@ -83,9 +84,21 @@
       .join("");
     navList.querySelectorAll("[data-page]").forEach((btn) => {
       btn.onclick = () => {
-        store.page = btn.getAttribute("data-page");
+        const page = btn.getAttribute("data-page");
+        if (page === store.page) return;
+        store.page = page;
         renderChrome();
         renderStage();
+        const stage = document.getElementById("main-stage");
+        stage.classList.remove("is-page-entering");
+        if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+        void stage.offsetWidth; // Restart even when navigating within the previous 200 ms.
+        stage.classList.add("is-page-entering");
+        stage.onanimationend = ev => {
+          if (ev.target === stage && ev.animationName === "page-enter") {
+            stage.classList.remove("is-page-entering");
+          }
+        };
       };
     });
 
@@ -145,8 +158,7 @@
     pill.className = "pill " + (connecting ? "pill-muted" : !connected ? "pill-err" :
       sleeping ? "pill-sleeping" : s.is_demo ? "pill-demo" : "pill-ok");
     pill.textContent = status;
-    const diagnostic = document.getElementById("sys-connection");
-    if (diagnostic) diagnostic.textContent = status;
+    app.patchDiagnostics(status);
     const battery = document.getElementById("battery-pill");
     battery.hidden = !connected;
     battery.textContent = connected ? `${s.battery}%` : "--";
@@ -261,6 +273,10 @@
   }
 
   function renderStage() {
+    if (store.page !== "macros" || !store.connected || !store.state) {
+      app.stopMacroPreview();
+      store.isRecording = false;
+    }
     if (store.page !== "performance" || !store.connected || !store.state) app.unmountHeroAura();
     const stage = document.getElementById("main-stage");
     if (!store.connected || !store.state) {
@@ -285,6 +301,7 @@
   function renderAll() {
     renderChrome();
     if (store.view === "lobby") {
+      app.stopMacroPreview();
       renderLobby();
     } else {
       renderStage();

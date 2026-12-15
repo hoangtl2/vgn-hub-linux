@@ -5,19 +5,38 @@
   const { rpc, mutate } = app;
   const { renderWallpaperPopover } = app;
 
+  function hardwareStatus() {
+    if (!store.connected || !store.state) return "offline";
+    if (store.connection === "connecting") return "connecting";
+    return store.state.is_sleep ? "sleeping" : "connected";
+  }
+
+  function patchDiagnostics(status) {
+    const diagnostic = document.getElementById("sys-connection");
+    if (!diagnostic) return;
+    diagnostic.textContent = status;
+    const state = hardwareStatus();
+    document.querySelector(".heartbeat-dot").dataset.status = state;
+    const model = document.querySelector("[data-current-model]");
+    model?.classList.toggle("is-connected-model", state === "connected" || state === "sleeping");
+  }
+
   function renderSystemPage() {
     const t = tr();
     const s = store.state;
     const stage = document.getElementById("main-stage");
     const waybarSnippet = `"custom/vgn-mouse": {\n  "exec": "vgn-hub battery --waybar",\n  "return-type": "json",\n  "interval": 30\n}`;
+    const state = hardwareStatus();
     const modelsHtml = store.catalog.supported_models
-      .map(
-        (m) => `
-      <div class="tel-row" style="padding:6px 0;border-bottom:1px solid var(--border-subtle);">
-        <span style="font-weight:600;">${m.name}</span>
+      .map(m => {
+        const current = m.slug === s.slug;
+        const active = current && (state === "connected" || state === "sleeping");
+        return `
+      <div class="tel-row model-row${active ? " is-connected-model" : ""}" ${current ? "data-current-model" : ""}>
+        <strong>${m.name} ${current ? `<span class="model-badge">${t.system.activeModel}</span>` : ""}</strong>
         <span style="color:var(--text-muted);font-size:11.5px;">${m.sensor} · ${m.dpi_max} DPI · ${m.wired_vid_pid} / ${m.wireless_vid_pid}</span>
-      </div>`
-      )
+      </div>`;
+      })
       .join("");
 
     stage.innerHTML = `
@@ -62,7 +81,9 @@
               <div><dt>${t.lab.sensor}</dt><dd>${app.escHtml(s.sensor)}</dd></div>
               <div><dt>${t.lab.mouseFw}</dt><dd>${app.escHtml(s.firmware || "—")}</dd></div>
               ${s.is_wireless ? `<div><dt>${t.lab.dongleFw}</dt><dd>${app.escHtml(s.dongle_firmware || "—")}</dd></div>` : ""}
-              <div><dt>${t.lab.connection}</dt><dd id="sys-connection">${app.escHtml(document.getElementById("conn-pill").textContent)}</dd></div>
+              <div><dt>${t.lab.connection}</dt><dd>
+                <span class="heartbeat-dot" aria-hidden="true" data-status="${state}"></span>
+                <span id="sys-connection">${app.escHtml(document.getElementById("conn-pill").textContent)}</span></dd></div>
             </dl>
             <span class="pill ${store.catalog.udev_rule_installed ? "pill-ok" : "pill-err"}">
               ${store.catalog.udev_rule_installed ? t.system.udevOk : t.system.udevMissing}
@@ -139,5 +160,5 @@
     };
   }
 
-  Object.assign(app, { renderSystemPage });
+  Object.assign(app, { renderSystemPage, patchDiagnostics });
 })();

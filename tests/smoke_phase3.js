@@ -7,9 +7,14 @@ const nodes = new Map();
 const listeners = {};
 const queries = {};
 function node(id) {
+  const classes = new Set();
   if (!nodes.has(id)) nodes.set(id, {
     id, hidden: true, dataset: {}, style: {}, textContent: "",
-    classList: { add: noop, remove: noop, toggle: noop },
+    classList: {
+      add: name => classes.add(name), remove: name => classes.delete(name),
+      contains: name => classes.has(name),
+      toggle: (name, on) => on ? classes.add(name) : classes.delete(name),
+    },
     setAttribute(k, v) { this[k] = v; },
     getAttribute(k) { return this[k]; },
     click() { this.onclick(event()); },
@@ -38,11 +43,20 @@ Object.assign(app, {
   applyWallpaper: noop, renderWallpaperPopover: noop, renderAddDeviceModal: noop,
   unmountHeroAura: noop, mountHeroAura: noop, syncHeroAura: noop, heroTier: () => "basic",
   rpc(action, params) { calls.push({ action, params }); return new Promise(noop); },
-  mutate: () => assert.fail("rename switched profiles"),
+  mutate(action, params, reload, patch) {
+    assert.equal(reload, false);
+    const field = { set_lod: "lod_code", set_latency_mode: "latency_mode",
+      set_motion_sync: "motion_sync", set_angle_snap: "angle_snap", set_ripple_control: "ripple_control" }[action];
+    assert.ok(field);
+    store.state[field] = params.code ?? params.mode ?? params.enabled;
+    patch();
+    return Promise.resolve();
+  },
 });
 load("js/render_perf.js");
 load("js/render_macro.js");
-const { renderPerformancePage, renderParamsPage, renderMacrosPage } = app;
+load("js/render_system.js");
+const { renderPerformancePage, renderParamsPage, renderMacrosPage, renderSystemPage } = app;
 const pages = ["keys", "dpi", "performance", "macros", "rotation", "params", "system"];
 queries["[data-page]"] = pages.map(page =>
   Object.assign(node(`[data-page="${page}"]`), { "data-page": page }));
@@ -99,7 +113,31 @@ for (const [polling_hz, fps_mode, level] of [[2000,0,"balanced"], [4000,0,"balan
   assert.equal(pad.onpointermove, originalPointerHandler);
 }
 
+const stage = node("main-stage");
+Object.assign(store.state, { lod_code: 0, latency_mode: 0, motion_sync: false, angle_snap: false, ripple_control: false });
+queries["[data-lod]"] = [0, 1, 2].map(lod => Object.assign(node("lod" + lod), { dataset: { lod } }));
+queries["[data-lat]"] = [0, 1].map(lat => Object.assign(node("lat" + lat), { dataset: { lat } }));
 renderParamsPage();
+assert.match(stage.innerHTML, /class="lod-diagram"[^>]*data-lod-visual="0"/);
+assert.match(stage.innerHTML, /class="latency-wave"[^>]*data-lat-visual="0"/);
+const initialHandler = node("debounce-test-btn").onclick;
+for (const btn of queries["[data-lod]"]) {
+  btn.onclick();
+  assert.equal(Number(node(".lod-diagram").dataset.lodVisual), btn.dataset.lod);
+}
+for (const btn of queries["[data-lat]"]) {
+  btn.onclick();
+  assert.equal(Number(node(".latency-wave").dataset.latVisual), btn.dataset.lat);
+}
+for (const key of ["motion", "angle", "ripple"]) {
+  assert.ok(stage.innerHTML.includes(`data-viz="${key}"`));
+  for (const checked of [true, false]) {
+    node("sw-" + key).onchange({ target: { checked } });
+    assert.equal(node(`[data-viz="${key}"]`).classList.contains("is-on"), checked);
+  }
+}
+assert.equal(node("debounce-test-btn").onclick, initialHandler);
+assert.ok(!stage.classList.contains("is-page-entering"));
 const click = timeStamp => node("debounce-test-btn").onclick({ timeStamp });
 click(0);
 click(50);
@@ -117,13 +155,89 @@ store.config.macros = [{ slot: 0, name: "Test", events: [
 ] }];
 queries["[data-mdelay]"] = [{ dataset: { mdelay: "0" }, value: "30" }];
 renderMacrosPage();
-assert.match(node("main-stage").innerHTML, /Total: 100 ms · 2\/63 events/);
+assert.match(node("macro-timeline").innerHTML, /Total: 100 ms · 2\/63 events/);
 queries["[data-mdelay]"][0].onchange();
 assert.match(node("macro-timeline").innerHTML, /Total: 110 ms/);
+
+node("btn-rec-toggle").click();
+assert.match(stage.innerHTML, /class="rec-eq" aria-hidden="true"/);
+assert.equal(stage.innerHTML.match(/<i style="animation-duration:/g).length, 7);
+assert.match(stage.innerHTML, />REC<\/span>/);
+node("btn-rec-toggle").click();
+assert.doesNotMatch(stage.innerHTML, /rec-eq/);
+
+const timeline = node("macro-timeline");
+assert.match(timeline.innerHTML, /class="macro-playhead"/);
+const rows = queries[".macro-step-row"] = [node("first"), node("second")];
+const preview = node("macro-preview");
+let pending;
+global.performance = { now: () => 0 };
+global.requestAnimationFrame = fn => { pending = fn; return 1; };
+global.cancelAnimationFrame = () => { pending = null; };
+preview.click();
+assert.equal(preview.textContent, "Stop");
+assert.ok(timeline.classList.contains("is-previewing"));
+pending(90);
+assert.ok(!rows[0].classList.contains("is-playing"));
+pending(175);
+assert.equal(node(".macro-playhead").style.left, "50%");
+assert.ok(rows[0].classList.contains("is-playing"));
+preview.click();
+assert.equal(pending, null);
+assert.equal(preview.textContent, "Preview");
+assert.ok(!rows[0].classList.contains("is-playing"));
+queries["[data-mdelay]"][0].value = "60000";
+queries["[data-mdelay]"][0].onchange();
+preview.click();
+pending(2250);
+assert.equal(node(".macro-playhead").style.left, "50%");
+pending(4500);
+assert.ok(rows[1].classList.contains("is-playing"));
+pending(4640);
+assert.equal(pending, null);
+store.config.macros.push({ slot: 1, name: "Empty", events: [] });
+queries["[data-mslot]"] = [{ dataset: { mslot: "1" } }];
+renderMacrosPage();
+preview.click();
+queries["[data-mslot]"][0].onclick();
+assert.equal(pending, null);
+assert.match(timeline.innerHTML, /id="macro-preview"[^>]*disabled/);
+store.selectedMacroSlot = 0;
+listeners.keydown(event("4"));
+renderMacrosPage();
+preview.click();
+listeners.keydown(event("7"));
+assert.equal(pending, null);
+assert.ok(!timeline.classList.contains("is-previewing"));
+assert.equal(calls.length, 0);
+
+store.state.slug = "current";
+store.catalog = { supported_models: [{ slug: "other", name: "Other" }, { slug: "current", name: "Current" }] };
+for (const [lang, badge] of [["vi", "ĐANG KẾT NỐI"], ["en", "ACTIVE"]]) {
+  store.config.lang = lang;
+  renderSystemPage();
+  assert.match(stage.innerHTML, /class="heartbeat-dot"/);
+  assert.equal(stage.innerHTML.match(/is-connected-model/g).length, 1);
+  assert.ok(stage.innerHTML.includes(`Current <span class="model-badge">${badge}</span>`));
+}
+for (const [connected, is_sleep, status] of [[true,true,"sleeping"], [false,false,"offline"], [true,false,"connected"]]) {
+  store.connected = connected;
+  store.state.is_sleep = is_sleep;
+  app.patchConnection();
+  assert.equal(node(".heartbeat-dot").dataset.status, status);
+  assert.equal(node("[data-current-model]").classList.contains("is-connected-model"), connected);
+}
 
 pages.forEach((page, i) => {
   listeners.keydown(event(String(i + 1)));
   assert.equal(store.page, page);
+  assert.ok(stage.classList.contains("is-page-entering"));
+  stage.onanimationend({ target: stage, animationName: "page-enter" });
+  listeners.keydown(event(String(i + 1)));
+  app.renderAll();
+  app.patchTelemetry();
+  app.patchConnection();
+  assert.ok(!stage.classList.contains("is-page-entering"));
 });
 listeners.keydown(event("1", { target: { closest: () => true } }));
 store.isRecording = true;

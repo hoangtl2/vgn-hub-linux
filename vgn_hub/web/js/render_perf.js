@@ -171,10 +171,15 @@
         if (key === "fps") btn.setAttribute("aria-pressed", String(active));
       });
     }
+    const lod = stage.querySelector(".lod-diagram");
+    const latency = stage.querySelector(".latency-wave");
+    if (lod) lod.dataset.lodVisual = s.lod_code;
+    if (latency) latency.dataset.latVisual = s.latency_mode;
     const switches = { motion: s.motion_sync, angle: s.angle_snap, ripple: s.ripple_control };
     for (const [key, checked] of Object.entries(switches)) {
       const input = document.getElementById(`sw-${key}`);
       if (input) input.checked = checked;
+      stage.querySelector(`[data-viz="${key}"]`)?.classList.toggle("is-on", Boolean(checked));
     }
     document.getElementById("rot-dial")?.syncAngle();
   }
@@ -555,15 +560,29 @@
     const s = store.state;
     const stage = document.getElementById("main-stage");
 
-    const toggleCard = (id, title, desc, checked) => `
+    const graphs = {
+      motion: [[2, -3], [-3, 4], [2, 2], [-2, -4], [3, 3]].map(([dx, dy], i) => {
+        const x = 5 + i * 11;
+        return `<path d="M${x} 4v16" opacity=".35"/>
+          <circle cx="${x}" cy="12" r="2.4" fill="currentColor" stroke="none"
+            style="--offset:translate(${dx}px,${dy}px)"/>`;
+      }).join(""),
+      angle: `<path class="hand-stroke" vector-effect="non-scaling-stroke"
+        d="M2 12C10 0 15 21 25 12S39 21 51 12"/><path d="M47 8l5 4-5 4"/>`,
+      ripple: `<path class="jitter" d="M2 12l4-7 3 5 3-8 4 9 3-6 4 10 4-6 3 10 4-5 3 8 4-7 3 5 4-10 4 2"/>
+        <path class="filtered" d="M2 12Q14 0 27 12T52 12"/>`,
+    };
+    const toggleCard = (key, title, desc, checked) => `
       <section class="card">
         <div class="param-header">
           <div>
             <div class="card-title">${title}</div>
             <div class="card-sub" style="margin:0;">${desc}</div>
           </div>
+          <svg class="sensor-mini-viz${checked ? " is-on" : ""}" data-viz="${key}" aria-hidden="true"
+            width="54" height="24" viewBox="0 0 54 24">${graphs[key]}</svg>
           <label class="switch">
-            <input type="checkbox" id="${id}" ${checked ? "checked" : ""}/>
+            <input type="checkbox" id="sw-${key}" aria-label="${title}" ${checked ? "checked" : ""}/>
             <span class="switch-track"></span>
           </label>
         </div>
@@ -576,6 +595,22 @@
           <div class="card-title">${t.params.lodTitle}</div>
           <div class="card-sub">${t.params.lodDesc}</div>
           <div class="pill-choices">
+            <svg class="lod-diagram" viewBox="0 0 144 48" aria-hidden="true" data-lod-visual="${s.lod_code}">
+              <defs>
+                <linearGradient id="lod-light" x2="0" y2="1">
+                  <stop stop-color="white"/><stop offset="1" stop-color="currentColor" stop-opacity=".28"/>
+                </linearGradient>
+              </defs>
+              <path d="M5 43.5H139" stroke="currentColor" opacity=".55"/>
+              <ellipse cx="72" cy="43" rx="15" ry="2" fill="currentColor" opacity=".35"/>
+              <path class="lod-cone" d="M72 35L62 43H82Z" fill="url(#lod-light)"/>
+              <g class="lod-mouse" stroke="currentColor" stroke-linejoin="round">
+                <path d="M32 31C33 20 49 11 64 11S91 18 107 23Q114 25 114 32L109 35H40Z"
+                  fill="currentColor" fill-opacity=".14" stroke-width="1.5"/>
+                <path d="M82 15L76 26H112M94 18l6 2M48 29h12" fill="none" stroke-width="2"/>
+                <path d="M69 35h6" stroke="white" stroke-width="2"/>
+              </g>
+            </svg>
             ${s.lod_options
               .map((o) => `<button class="choice-btn ${s.lod_code === o.code ? "is-active" : ""}" data-lod="${o.code}">${o.label}</button>`)
               .join("")}
@@ -586,12 +621,19 @@
           <div class="card-title">${t.params.latencyTitle} <span class="apex-badge">${t.params.apexSynergy}</span></div>
           <div class="card-sub">${t.params.latencyDesc}</div>
           <div class="pill-choices">
+            <svg class="latency-wave" viewBox="0 0 144 26" aria-hidden="true" data-lat-visual="${s.latency_mode}">
+              <path class="stable-wave" d="M1 14h7q6 0 9-6t9 0 9 6h20q6 0 9-6t9 0 9 6h20q6 0 9-6t9 0 9 6h14"/>
+              <g class="extreme-wave">
+                <path id="pulse-train" pathLength="100" d="M1 14${"h7l3-11 4 20 3-9".repeat(8)}h6"/>
+                <use class="pulse-streak" href="#pulse-train"/>
+              </g>
+            </svg>
             <button class="choice-btn ${s.latency_mode === 0 ? "is-active" : ""}" data-lat="0">${t.params.stableMode}</button>
             <button class="choice-btn ${s.latency_mode === 1 ? "is-active" : ""}" data-lat="1">${t.params.extremeMode}</button>
           </div>
         </section>
 
-        ${toggleCard("sw-motion", t.params.motionSyncTitle, t.params.motionSyncDesc, s.motion_sync)}
+        ${toggleCard("motion", t.params.motionSyncTitle, t.params.motionSyncDesc, s.motion_sync)}
 
         <section class="card">
           <div class="card-title">${t.params.debounceTitle}</div>
@@ -608,7 +650,7 @@
           </div>
         </section>
 
-        ${toggleCard("sw-angle", t.params.angleSnapTitle, t.params.angleSnapDesc, s.angle_snap)}
+        ${toggleCard("angle", t.params.angleSnapTitle, t.params.angleSnapDesc, s.angle_snap)}
 
         <section class="card">
           <div class="card-title">${t.params.sleepTitle}</div>
@@ -618,7 +660,7 @@
           </div>
         </section>
 
-        ${toggleCard("sw-ripple", t.params.rippleTitle, t.params.rippleDesc, s.ripple_control)}
+        ${toggleCard("ripple", t.params.rippleTitle, t.params.rippleDesc, s.ripple_control)}
       </div>
     `;
 
