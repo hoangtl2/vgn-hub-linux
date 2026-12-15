@@ -6,6 +6,7 @@ import contextlib
 import fcntl
 import os
 import select
+import socket
 import threading
 import time
 from dataclasses import dataclass
@@ -168,7 +169,7 @@ def _usb_root_phys(phys: str) -> str:
     return phys.split("/input")[0] if "/input" in phys else phys
 
 
-def discover_devices() -> list[HidDeviceInfo]:
+def discover_devices(*, check_access: bool = True) -> list[HidDeviceInfo]:
     """Scan /sys/class/hidraw for supported VGN control interfaces."""
     sys_root = Path("/sys/class/hidraw")
     if not sys_root.is_dir():
@@ -182,7 +183,10 @@ def discover_devices() -> list[HidDeviceInfo]:
         if not uevent_path.is_file() or not desc_path.is_file():
             continue
 
-        uevent = _parse_uevent(uevent_path.read_text(encoding="utf-8", errors="ignore"))
+        try:
+            uevent = _parse_uevent(uevent_path.read_text(encoding="utf-8", errors="ignore"))
+        except OSError:
+            continue
         hid_id = uevent.get("HID_ID", "")
         parts = hid_id.split(":")
         if len(parts) != 3:
@@ -242,7 +246,7 @@ def discover_devices() -> list[HidDeviceInfo]:
             continue
 
         dev_path = str(node["path"])
-        accessible, err = _check_rw_access(dev_path)
+        accessible, err = _check_rw_access(dev_path) if check_access else (True, "")
         key = (int(node["vid"]), int(node["pid"]), _usb_root_phys(str(node["phys"])))
         found.append(
             HidDeviceInfo(
@@ -476,3 +480,71 @@ class FeatureHidTransport:
         if self._event_thread is not None and self._event_thread.is_alive():
             self._event_thread.join(timeout=0.6)
         self._event_thread = None
+
+
+def parse_uevent_message(raw: bytes) -> dict[str, str]:
+    """Decode NUL-separated kernel properties, skipping the action@path header."""
+    return _parse_uevent(raw.replace(b"\0", b"\n").decode("utf-8", errors="replace"))
+
+
+class HidHotplugMonitor:
+    def __init__(self, on_change: Callable[[str], object]) -> None:
+        self._on_change = on_change
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    def start(self) -> bool:
+        if self._thread and self._thread.is_alive():
+            return True
+        if not hasattr(socket, "AF_NETLINK"):
+            return False
+        # Some Python builds omit Linux's NETLINK_KOBJECT_UEVENT constant.
+        protocol = getattr(socket, "NETLINK_KOBJECT_UEVENT", 15)
+        try:
+            sock = socket.socket(socket.AF_NETLINK, socket.SOCK_DGRAM, protocol)
+        except OSError:
+            return False
+        try:
+            sock.bind((0, 1))
+        except OSError:
+            sock.close()
+            return False
+        self._stop.clear()
+        self._thread = threading.Thread(
+            target=self._listen, args=(sock,), name="vgn-hotplug", daemon=True
+        )
+        self._thread.start()
+        return True
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._thread and self._thread is not threading.current_thread():
+            self._thread.join()
+
+    def _listen(self, sock: socket.socket) -> None:
+        pending = ""
+        deadline = 0.0
+        with sock:
+            while not self._stop.is_set():
+                timeout = 0.1
+                if pending:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        self._on_change(pending)
+                        pending = ""
+                        continue
+                    timeout = min(timeout, remaining)
+                try:
+                    sock.settimeout(timeout)
+                    raw, sender = sock.recvfrom(65536)
+                except TimeoutError:
+                    continue
+                except OSError:
+                    return
+                if sender[0] != 0:
+                    continue
+                event = parse_uevent_message(raw)
+                action = event.get("ACTION", "")
+                if event.get("SUBSYSTEM") == "hidraw" and action in ("add", "remove"):
+                    pending = action
+                    deadline = time.monotonic() + 0.35

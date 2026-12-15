@@ -172,6 +172,7 @@ class RyMouseClient:
         self._raw_dpi_buf: bytearray | None = None
         self._battery: int = 0
         self._is_sleep: bool = False
+        self._firmware: str = ""
         self._dongle_fw: str = ""
         self._sleep_fn = time.sleep
         self._op_lock = threading.RLock()
@@ -217,8 +218,9 @@ class RyMouseClient:
         return True
 
     def _get_dongle_data(self, wait_ready: bool = True, max_retries: int = 45) -> bytes:
-        for _ in range(max_retries):
-            self._sleep_fn(0.03)
+        delays = (0.008, 0.012, 0.020, 0.030)
+        for attempt in range(max_retries):
+            self._sleep_fn(delays[min(attempt, len(delays) - 1)])
             status = self._send_cmd(bytes([CMD_DONGLE_STATUS, 0, 0, 0, 0, 0, 0]), read=True)
             self._battery = int(status[2])
             self._is_sleep = status[4] == 1
@@ -413,26 +415,29 @@ class RyMouseClient:
     def read_all_state(self) -> MouseState:
         """Read full active profile configuration and battery telemetry from the mouse."""
         with self._transaction():
+            delay = 0.015 if self.is_wireless else 0.005
             if self.is_wireless:
                 if not self._dongle_init():
                     raise ProtocolError("Chuột đang ở chế độ ngủ (2.4GHz). Hãy di chuyển hoặc nhấp chuột.")
-                self._sleep_fn(0.015)
-                self.get_dongle_version()
-                self._sleep_fn(0.015)
+                self._sleep_fn(delay)
+                if not self._dongle_fw:
+                    self.get_dongle_version()
+                    self._sleep_fn(delay)
 
             bat = self.get_battery()
-            self._sleep_fn(0.015)
+            self._sleep_fn(delay)
             cfg = self._read_config()
-            self._sleep_fn(0.015)
-            fw = self.get_firmware_version()
-            self._sleep_fn(0.015)
+            self._sleep_fn(delay)
+            if not self._firmware:
+                self._firmware = self.get_firmware_version()
+                self._sleep_fn(delay)
             profile = int(cfg["profile"])  # type: ignore[arg-type]
             buttons = self._read_buttons(profile)
-            self._sleep_fn(0.015)
+            self._sleep_fn(delay)
             active_dpi, dpi_stages = self._read_dpi_info(profile)
-            self._sleep_fn(0.015)
+            self._sleep_fn(delay)
             fps_mode = self._read_fps_mode()
-            self._sleep_fn(0.015)
+            self._sleep_fn(delay)
             rotation = self._read_sensor_rotation()
 
             return MouseState(
@@ -442,7 +447,7 @@ class RyMouseClient:
                 hidraw_path=self._info.path if self._info else "",
                 is_wireless=self.is_wireless,
                 is_sleep=self._is_sleep,
-                firmware=fw,
+                firmware=self._firmware,
                 dongle_firmware=self._dongle_fw,
                 battery=bat.percent if bat.percent is not None else self._battery,
                 profile=profile,
@@ -718,6 +723,7 @@ class RyMouseClient:
         with self._transaction():
             self._write_cmd(bytes([CMD_RESTORE_FACTORY, 0, 0, 0, 0, 0, 0]))
             self._raw_dpi_buf = None
+            self._firmware = self._dongle_fw = ""
             self._sleep_fn(2.0)
 
     # ---- Backup / Restore ----

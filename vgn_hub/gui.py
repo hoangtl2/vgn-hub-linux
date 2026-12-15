@@ -5,7 +5,8 @@ from __future__ import annotations
 import copy
 import json
 import sys
-import threading
+from collections.abc import Generator
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -43,7 +44,8 @@ from .keycodes import (
     decode_binding_bytes,
     encode_binding,
 )
-from .protocols import ProtocolError, RyMouseClient, create_client
+from .controller import DeviceController
+from .protocols import ProtocolError
 from .protocols.base import (
     ButtonBinding,
     DpiStage,
@@ -51,9 +53,8 @@ from .protocols.base import (
     MacroSlot,
     MouseState,
 )
-from .protocols.ry_mouse import apply_local_state_update
 from .registry import list_supported_models
-from .transport import FeatureHidTransport, TransportError, discover_devices
+from .transport import TransportError
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
 
@@ -262,12 +263,11 @@ class VgnHubWindow(Adw.ApplicationWindow):
         self._config = _load_config()
         self._demo_mode = demo
         self._demo = DemoMouseSession()
+        self._controller = DeviceController(on_event=self._emit_event, enable_hotplug=not demo)
+        self._files = ThreadPoolExecutor(max_workers=1, thread_name_prefix="vgn-files")
+        self._battery_poll: Future | None = None
+        self._ready_ticks = 0
         self._selected_device_path: str | None = None
-        self._transport: FeatureHidTransport | None = None
-        self._client: RyMouseClient | None = None
-        self._hw_lock = threading.Lock()
-        self._rpc_lock = threading.Lock()
-        self._last_state: MouseState | None = None
         self._battery_timer_id: int | None = None
 
         self._apply_window_theme(self._config["theme"])
@@ -292,7 +292,7 @@ class VgnHubWindow(Adw.ApplicationWindow):
         self.set_content(self._webview)
         self.connect("close-request", self._on_close_request)
 
-        self._battery_timer_id = GLib.timeout_add_seconds(30, self._on_battery_tick)
+        self._battery_timer_id = GLib.timeout_add_seconds(3, self._on_battery_tick)
 
     def _apply_window_theme(self, theme: str) -> None:
         if theme == "solid":
@@ -306,74 +306,24 @@ class VgnHubWindow(Adw.ApplicationWindow):
         if self._battery_timer_id is not None:
             GLib.source_remove(self._battery_timer_id)
             self._battery_timer_id = None
-        self._close_hardware()
+        self._controller.close()
+        self._files.shutdown(wait=False, cancel_futures=True)
         return False
 
-    def _close_hardware(self) -> None:
-        with self._hw_lock:
-            self._last_state = None
-            if self._transport is not None:
-                try:
-                    self._transport.close()
-                except Exception:
-                    pass
-                self._transport = None
-                self._client = None
-
-    def _ensure_hardware(self) -> RyMouseClient:
-        with self._hw_lock:
-            if self._client is not None and self._transport is not None and self._transport.is_open:
-                return self._client
-            transport = FeatureHidTransport(device_path=self._selected_device_path)
-            info = transport.open()
-            client = create_client(transport, info)
-            transport.start_event_listener(self._on_hw_dpi_event)
-            self._transport = transport
-            self._client = client
-            return client
-
-    def _on_hw_dpi_event(self, dpi_idx: int) -> None:
-        with self._hw_lock:
-            client = self._client
-            state = self._last_state
-        if client is not None:
-            client.sync_active_dpi_cache(dpi_idx)
-        if state is not None and 0 <= dpi_idx < len(state.dpi_stages):
-            state.active_dpi = dpi_idx
-        self._emit_event("dpi_changed", {"active_dpi": dpi_idx})
-
     def _on_battery_tick(self) -> bool:
-        if self._demo_mode:
+        state = self._controller.connection_state
+        if self._demo_mode or state != "ready":
+            self._ready_ticks = 0
+        if self._demo_mode or state not in ("sleeping", "ready"):
             return True
-
-        def _poll() -> None:
-            if not self._rpc_lock.acquire(blocking=False):
-                return
-            try:
-                with self._hw_lock:
-                    client = self._client
-                    transport = self._transport
-                if client is None or transport is None or not transport.is_open:
-                    return
-                bat = client.get_battery()
-                if self._last_state is not None:
-                    if bat.percent is not None:
-                        self._last_state.battery = bat.percent
-                    self._last_state.is_sleep = bat.is_sleep
-                self._emit_event(
-                    "battery",
-                    {
-                        "battery": bat.percent,
-                        "is_sleep": bat.is_sleep,
-                        "is_wireless": bat.is_wireless,
-                    },
-                )
-            except Exception:
-                pass
-            finally:
-                self._rpc_lock.release()
-
-        threading.Thread(target=_poll, daemon=True).start()
+        if self._battery_poll and not self._battery_poll.done():
+            return True
+        if state == "ready":
+            self._ready_ticks += 1
+            if self._ready_ticks < 10:
+                return True
+        self._ready_ticks = 0
+        self._battery_poll = self._controller.poll_battery()
         return True
 
     def _emit_event(self, event_name: str, payload: dict[str, Any]) -> None:
@@ -410,18 +360,26 @@ class VgnHubWindow(Adw.ApplicationWindow):
             self._handle_choose_wallpaper_dialog(req_id)
             return
 
-        threading.Thread(
-            target=self._dispatch_worker,
-            args=(req_id, action, params),
-            daemon=True,
-        ).start()
+        self._run_request(req_id, self._handle_action(action, params))
 
-    def _dispatch_worker(self, req_id: int, action: str, params: dict[str, Any]) -> None:
-        try:
-            result = self._handle_action(action, params)
-            self._resolve_js(req_id, True, data=result)
-        except Exception as exc:
-            self._resolve_js(req_id, False, error=str(exc))
+    def _run_request(self, req_id: int, request: Generator[Future, Any, dict]) -> None:
+        """Resume a yielding IPC handler on GTK whenever its next Future completes."""
+        def resume(done: Future | None = None) -> bool:
+            try:
+                if done is None:
+                    pending = next(request)
+                elif (error := done.exception()) is not None:
+                    pending = request.throw(error)
+                else:
+                    pending = request.send(done.result())
+                pending.add_done_callback(lambda f: GLib.idle_add(resume, f))
+            except StopIteration as result:
+                self._resolve_js(req_id, True, data=result.value)
+            except Exception as exc:
+                self._resolve_js(req_id, False, error=str(exc))
+            return False
+
+        resume()
 
     def _catalog_payload(self) -> dict[str, Any]:
         return {
@@ -441,24 +399,15 @@ class VgnHubWindow(Adw.ApplicationWindow):
             ),
         }
 
-    def _safe_discover_devices(self) -> list[dict[str, Any]]:
+    def _safe_discover_devices(self) -> Generator[Future, Any, list[dict]]:
         try:
-            return [_serialize_device(d) for d in discover_devices()]
+            devices = yield self._controller.scan_devices()
+            return [_serialize_device(d) for d in devices]
         except Exception:
             return []
 
-    def _build_state_bundle(self) -> dict[str, Any]:
+    def _build_state_bundle(self, state: MouseState, devices: list[dict]) -> dict[str, Any]:
         self._config["wallpaper"] = _normalize_wallpaper(self._config.get("wallpaper"))
-        if self._demo_mode:
-            self._last_state = None
-            state = self._demo.read_state()
-            devices: list[dict[str, Any]] = []
-        else:
-            self._close_hardware()
-            client = self._ensure_hardware()
-            state = client.read_all_state()
-            self._last_state = state
-            devices = self._safe_discover_devices()
         return {
             "connected": True,
             "state": state.to_dict(),
@@ -467,49 +416,46 @@ class VgnHubWindow(Adw.ApplicationWindow):
             "catalog": self._catalog_payload(),
         }
 
-    def _handle_action(self, action: str, params: dict[str, Any]) -> Any:
-        if action == "init":
+    def _handle_action(self, action: str, params: dict[str, Any]) -> Generator[Future, Any, dict]:
+        if action == "enter_demo":
+            self._controller.set_hotplug_enabled(False)
+            self._demo_mode = True
+            self._selected_device_path = None
+            yield self._controller.disconnect()
+            return self._build_state_bundle(self._demo.read_state(), [])
+
+        if action in ("init", "connect_real", "refresh"):
+            if action == "connect_real":
+                path = params.get("device_path")
+                self._selected_device_path = str(path) if path else None
+                self._demo_mode = False
+                self._controller.set_hotplug_enabled(True)
             if self._demo_mode:
-                return self._build_state_bundle()
-            with self._rpc_lock:
-                try:
-                    return self._build_state_bundle()
-                except (TransportError, ProtocolError) as exc:
-                    self._last_state = None
-                    self._config["wallpaper"] = _normalize_wallpaper(self._config.get("wallpaper"))
-                    return {
-                        "connected": False,
-                        "error": str(exc),
-                        "devices": self._safe_discover_devices(),
-                        "config": self._config,
-                        "catalog": self._catalog_payload(),
-                    }
+                return self._build_state_bundle(self._demo.read_state(), [])
+            try:
+                if action == "refresh" and self._controller.connection_state != "disconnected":
+                    state = yield self._controller.refresh()
+                else:
+                    state = yield self._controller.connect(self._selected_device_path)
+            except (TransportError, ProtocolError) as exc:
+                if action != "init":
+                    raise
+                self._config["wallpaper"] = _normalize_wallpaper(self._config.get("wallpaper"))
+                return {
+                    "connected": False,
+                    "error": str(exc),
+                    "devices": (yield from self._safe_discover_devices()),
+                    "config": self._config,
+                    "catalog": self._catalog_payload(),
+                }
+            devices = yield from self._safe_discover_devices()
+            return self._build_state_bundle(state, devices)
 
         if action == "scan_devices":
             return {
-                "devices": self._safe_discover_devices(),
+                "devices": (yield from self._safe_discover_devices()),
                 "udev_rule_installed": self._catalog_payload()["udev_rule_installed"],
             }
-
-        if action == "enter_demo":
-            self._selected_device_path = None
-            self._close_hardware()
-            self._demo_mode = True
-            return self._build_state_bundle()
-
-        if action == "connect_real":
-            with self._rpc_lock:
-                device_path = params.get("device_path")
-                self._selected_device_path = str(device_path) if device_path else None
-                self._close_hardware()
-                self._demo_mode = False
-                return self._build_state_bundle()
-
-        if action == "refresh":
-            if self._demo_mode:
-                return self._build_state_bundle()
-            with self._rpc_lock:
-                return self._build_state_bundle()
 
         if action == "set_ui_prefs":
             if params.get("lang") in ("vi", "en"):
@@ -556,9 +502,7 @@ class VgnHubWindow(Adw.ApplicationWindow):
                 ],
             )
             if not self._demo_mode:
-                with self._rpc_lock:
-                    client = self._ensure_hardware()
-                    client.set_macro(macro)
+                yield self._controller.save_macro(macro)
             self._config["macros"][slot] = {
                 "slot": slot,
                 "name": name,
@@ -571,18 +515,16 @@ class VgnHubWindow(Adw.ApplicationWindow):
         if action == "read_macro":
             slot = int(params["slot"])
             if not self._demo_mode:
-                with self._rpc_lock:
-                    client = self._ensure_hardware()
-                    local_name = str(self._config["macros"][slot]["name"])
-                    m = client.get_macro(slot, name=local_name)
-                    if m.events:
-                        self._config["macros"][slot] = {
-                            "slot": slot,
-                            "name": m.name,
-                            "repeat": m.repeat,
-                            "events": [asdict(e) for e in m.events],
-                        }
-                        _save_config(self._config)
+                local_name = str(self._config["macros"][slot]["name"])
+                m = yield self._controller.read_macro(slot, name=local_name)
+                if m.events:
+                    self._config["macros"][slot] = {
+                        "slot": slot,
+                        "name": m.name,
+                        "repeat": m.repeat,
+                        "events": [asdict(e) for e in m.events],
+                    }
+                    _save_config(self._config)
             return {"macro": self._config["macros"][slot]}
 
         # Hardware / Demo mutating actions
@@ -590,84 +532,7 @@ class VgnHubWindow(Adw.ApplicationWindow):
             self._demo.apply(action, params)
             return {"state": self._demo.read_state().to_dict()}
 
-        with self._rpc_lock:
-            client = self._ensure_hardware()
-            button_raw: tuple[int, int, int, int] | None = None
-            if action == "set_profile":
-                client.set_profile(int(params["profile"]))
-                self._last_state = client.read_all_state()
-                return {"state": self._last_state.to_dict()}
-            if action == "set_current_dpi":
-                client.set_current_dpi(int(params["stage"]))
-            elif action == "set_dpi_stage":
-                client.set_dpi_stage(
-                    int(params["stage"]),
-                    int(params["x"]),
-                    y=int(params["y"]) if params.get("y") is not None else None,
-                    color=params.get("color"),
-                )
-            elif action == "set_dpi_color":
-                client.set_dpi_color(int(params["stage"]), str(params["color"]))
-            elif action == "set_dpi_stages":
-                stages = [
-                    DpiStage(x=int(s["x"]), y=int(s.get("y", s["x"])), color=str(s.get("color", "#ff0000")))
-                    for s in params["stages"]
-                ]
-                active = int(params["active_dpi"]) if params.get("active_dpi") is not None else None
-                client.set_dpi_stages(stages, active_index=active)
-            elif action == "set_polling_rate":
-                client.set_polling_rate(int(params["hz"]))
-            elif action == "set_lod":
-                client.set_lod(int(params["code"]))
-            elif action == "set_debounce":
-                client.set_debounce(int(params["ms"]))
-            elif action == "set_sleep_time":
-                client.set_sleep_time(int(params["seconds"]))
-            elif action == "set_motion_sync":
-                client.set_motion_sync(bool(params["enabled"]))
-            elif action == "set_angle_snap":
-                client.set_angle_snap(bool(params["enabled"]))
-            elif action == "set_ripple_control":
-                client.set_ripple_control(bool(params["enabled"]))
-            elif action == "set_latency_mode":
-                client.set_latency_mode(int(params["mode"]))
-            elif action == "set_fps_mode":
-                client.set_fps_mode(int(params["mode"]))
-            elif action == "set_sensor_rotation":
-                client.set_sensor_rotation(int(params["degrees"]))
-            elif action == "set_button_binding":
-                button_raw = client.set_button_binding(
-                    int(params["slot"]),
-                    action_id=params.get("action_id"),
-                    keys=params.get("keys"),
-                    macro_id=params.get("macro_id"),
-                    macro_loop=int(params.get("macro_loop") or 2),
-                    raw=params.get("raw"),
-                )
-            elif action == "restore_factory":
-                client.restore_factory()
-                self._last_state = client.read_all_state()
-                return {"state": self._last_state.to_dict()}
-            else:
-                raise ValueError(f"Unknown action: {action}")
-
-            if self._last_state is None:
-                self._last_state = client.read_all_state()
-            else:
-                dpi_result = (
-                    client.decode_cached_dpi()
-                    if action in ("set_current_dpi", "set_dpi_stage", "set_dpi_color", "set_dpi_stages")
-                    else None
-                )
-                apply_local_state_update(
-                    self._last_state,
-                    action,
-                    params,
-                    dpi_result=dpi_result,
-                    button_raw=button_raw,
-                    lod_map=dict(client.spec.lod_options),
-                )
-            return {"state": self._last_state.to_dict()}
+        return (yield self._controller.apply_action(action, params))
 
     def _make_json_filter(self) -> Gio.ListStore:
         flt = Gtk.FileFilter()
@@ -703,19 +568,16 @@ class VgnHubWindow(Adw.ApplicationWindow):
                 self._resolve_js(req_id, False, error="No file path selected")
                 return
 
-            def _install() -> None:
-                try:
-                    dest = _install_custom_wallpaper(Path(path))
-                    self._config["wallpaper"] = _normalize_wallpaper(
-                        {"mode": "custom", "custom_path": str(dest)},
-                        fallback=self._config.get("wallpaper"),
-                    )
-                    _save_config(self._config)
-                    self._resolve_js(req_id, True, data={"cancelled": False, "config": self._config})
-                except Exception as exc:
-                    self._resolve_js(req_id, False, error=str(exc))
+            def install():
+                dest = yield self._files.submit(_install_custom_wallpaper, Path(path))
+                self._config["wallpaper"] = _normalize_wallpaper(
+                    {"mode": "custom", "custom_path": str(dest)},
+                    fallback=self._config.get("wallpaper"),
+                )
+                _save_config(self._config)
+                return {"cancelled": False, "config": self._config}
 
-            threading.Thread(target=_install, daemon=True).start()
+            self._run_request(req_id, install())
 
         dialog.open(self, None, _done)
 
@@ -735,22 +597,18 @@ class VgnHubWindow(Adw.ApplicationWindow):
                 self._resolve_js(req_id, False, error="No file path selected")
                 return
 
-            def _write() -> None:
-                try:
-                    if self._demo_mode:
-                        backup = self._demo.read_state().to_backup_dict()
-                    else:
-                        with self._rpc_lock:
-                            backup = self._ensure_hardware().export_backup()
-                    Path(path).write_text(
-                        json.dumps(backup, indent=2, ensure_ascii=False) + "\n",
-                        encoding="utf-8",
-                    )
-                    self._resolve_js(req_id, True, data={"path": path})
-                except Exception as exc:
-                    self._resolve_js(req_id, False, error=str(exc))
+            def export():
+                if self._demo_mode:
+                    backup = self._demo.read_state().to_backup_dict()
+                else:
+                    backup = yield self._controller.export_backup()
+                yield self._files.submit(
+                    Path(path).write_text, json.dumps(backup, indent=2, ensure_ascii=False) + "\n",
+                    encoding="utf-8",
+                )
+                return {"path": path}
 
-            threading.Thread(target=_write, daemon=True).start()
+            self._run_request(req_id, export())
 
         dialog.save(self, None, _done)
 
@@ -769,49 +627,42 @@ class VgnHubWindow(Adw.ApplicationWindow):
                 self._resolve_js(req_id, False, error="No file path selected")
                 return
 
-            def _apply() -> None:
-                try:
-                    data = json.loads(Path(path).read_text(encoding="utf-8"))
-                    if self._demo_mode:
-                        if "profile" in data:
-                            self._demo.apply("set_profile", {"profile": int(data["profile"])})
-                        if "dpi_stages" in data:
-                            self._demo.apply(
-                                "set_dpi_stages",
-                                {"stages": data["dpi_stages"], "active_dpi": data.get("active_dpi")},
-                            )
-                        if "polling_hz" in data:
-                            self._demo.apply("set_polling_rate", {"hz": int(data["polling_hz"])})
-                        if "debounce_ms" in data:
-                            self._demo.apply("set_debounce", {"ms": int(data["debounce_ms"])})
-                        if "sleep_seconds" in data:
-                            self._demo.apply("set_sleep_time", {"seconds": int(data["sleep_seconds"])})
-                        if "motion_sync" in data:
-                            self._demo.apply("set_motion_sync", {"enabled": bool(data["motion_sync"])})
-                        if "angle_snap" in data:
-                            self._demo.apply("set_angle_snap", {"enabled": bool(data["angle_snap"])})
-                        if "ripple_control" in data:
-                            self._demo.apply("set_ripple_control", {"enabled": bool(data["ripple_control"])})
-                        if "latency_mode" in data:
-                            self._demo.apply("set_latency_mode", {"mode": int(data["latency_mode"])})
-                        if "fps_mode" in data:
-                            self._demo.apply("set_fps_mode", {"mode": int(data["fps_mode"])})
-                        if "sensor_rotation" in data:
-                            self._demo.apply("set_sensor_rotation", {"degrees": int(data["sensor_rotation"])})
-                        for btn in data.get("buttons", []):
-                            self._demo.apply("set_button_binding", btn)
-                        state = self._demo.read_state()
-                    else:
-                        with self._rpc_lock:
-                            client = self._ensure_hardware()
-                            client.import_backup(data)
-                            state = client.read_all_state()
-                            self._last_state = state
-                    self._resolve_js(req_id, True, data={"path": path, "state": state.to_dict()})
-                except Exception as exc:
-                    self._resolve_js(req_id, False, error=str(exc))
+            def restore():
+                data = json.loads((yield self._files.submit(Path(path).read_text, encoding="utf-8")))
+                if self._demo_mode:
+                    if "profile" in data:
+                        self._demo.apply("set_profile", {"profile": int(data["profile"])})
+                    if "dpi_stages" in data:
+                        self._demo.apply(
+                            "set_dpi_stages",
+                            {"stages": data["dpi_stages"], "active_dpi": data.get("active_dpi")},
+                        )
+                    if "polling_hz" in data:
+                        self._demo.apply("set_polling_rate", {"hz": int(data["polling_hz"])})
+                    if "debounce_ms" in data:
+                        self._demo.apply("set_debounce", {"ms": int(data["debounce_ms"])})
+                    if "sleep_seconds" in data:
+                        self._demo.apply("set_sleep_time", {"seconds": int(data["sleep_seconds"])})
+                    if "motion_sync" in data:
+                        self._demo.apply("set_motion_sync", {"enabled": bool(data["motion_sync"])})
+                    if "angle_snap" in data:
+                        self._demo.apply("set_angle_snap", {"enabled": bool(data["angle_snap"])})
+                    if "ripple_control" in data:
+                        self._demo.apply("set_ripple_control", {"enabled": bool(data["ripple_control"])})
+                    if "latency_mode" in data:
+                        self._demo.apply("set_latency_mode", {"mode": int(data["latency_mode"])})
+                    if "fps_mode" in data:
+                        self._demo.apply("set_fps_mode", {"mode": int(data["fps_mode"])})
+                    if "sensor_rotation" in data:
+                        self._demo.apply("set_sensor_rotation", {"degrees": int(data["sensor_rotation"])})
+                    for btn in data.get("buttons", []):
+                        self._demo.apply("set_button_binding", btn)
+                    state = self._demo.read_state()
+                else:
+                    state = yield self._controller.import_backup(data)
+                return {"path": path, "state": state.to_dict()}
 
-            threading.Thread(target=_apply, daemon=True).start()
+            self._run_request(req_id, restore())
 
         dialog.open(self, None, _done)
 

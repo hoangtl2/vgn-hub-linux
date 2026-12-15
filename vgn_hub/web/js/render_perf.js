@@ -1,0 +1,311 @@
+(() => {
+  "use strict";
+  const app = window.VgnApp;
+  const { POLLING_HEIGHTS, DEBOUNCE_OPTIONS, SLEEP_OPTIONS, store, tr, activeLedColor } = app;
+  const { mutate } = app;
+
+  let rotCommitTimer = null;
+  function patchPerformance() {
+    const s = store.state;
+    if (!s) return;
+    app.patchTelemetry();
+    const stage = document.getElementById("main-stage");
+    const choices = {
+      hz: s.polling_hz, fps: s.fps_mode, lod: s.lod_code,
+      lat: s.latency_mode, deb: s.debounce_ms, sleep: s.sleep_seconds,
+    };
+    for (const [key, value] of Object.entries(choices)) {
+      stage.querySelectorAll(`[data-${key}]`).forEach(btn => {
+        btn.classList.toggle("is-active", Number(btn.dataset[key]) === value);
+      });
+    }
+    const switches = { motion: s.motion_sync, angle: s.angle_snap, ripple: s.ripple_control };
+    for (const [key, checked] of Object.entries(switches)) {
+      const input = document.getElementById(`sw-${key}`);
+      if (input) input.checked = checked;
+    }
+    document.getElementById("rot-dial")?.syncAngle();
+  }
+
+  function setParameter(action, params) {
+    // Restore the last confirmed controls on failure. mutate already shows the error.
+    mutate(action, params, false, patchPerformance).catch(patchPerformance);
+  }
+
+  function renderPerformancePage() {
+    const t = tr();
+    const s = store.state;
+    const stage = document.getElementById("main-stage");
+    const rates = s.polling_options.length ? s.polling_options : [125, 250, 500, 1000, 2000, 4000, 8000];
+
+    stage.innerHTML = `
+      <section class="dpi-hero">
+        ${window.VgnMouseSvg.renderTop({ ledColor: activeLedColor(), compact: false })}
+      </section>
+
+      <section class="stage-lower">
+        <div class="perf-grid">
+          <section class="card">
+            <div class="card-title">${t.perf.pollingTitle}</div>
+            <div class="card-sub">${t.perf.pollingDesc}</div>
+            <div class="polling-bars">
+              ${rates
+                .map(
+                  (hz) => `
+                <button class="poll-bar ${s.polling_hz === hz ? "is-active" : ""}"
+                        style="height:${POLLING_HEIGHTS[hz] || 55}%"
+                        data-hz="${hz}">${hz}Hz</button>`
+                )
+                .join("")}
+            </div>
+            <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text-dim);">
+              <span>${t.perf.pollingLow}</span>
+              <span>${t.perf.pollingHigh}</span>
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="card-title">${t.perf.samplingTitle}</div>
+            <div class="card-sub">${t.perf.samplingDesc}</div>
+            <div class="sampling-cards">
+              <button class="mode-card ${s.fps_mode === 0 ? "is-active" : ""}" data-fps="0">
+                <div class="mode-card-title">${t.perf.basicTitle}</div>
+                <div class="mode-card-desc">${t.perf.basicDesc}</div>
+              </button>
+              <button class="mode-card ${s.fps_mode === 1 ? "is-active" : ""}" data-fps="1">
+                <div class="mode-card-title">${t.perf.supremeTitle}</div>
+                <div class="mode-card-desc">${t.perf.supremeDesc}</div>
+              </button>
+            </div>
+          </section>
+        </div>
+      </section>
+    `;
+
+    stage.querySelectorAll("[data-hz]").forEach((b) => {
+      b.onclick = () => setParameter("set_polling_rate", { hz: Number(b.dataset.hz) });
+    });
+    stage.querySelectorAll("[data-fps]").forEach((b) => {
+      b.onclick = () => setParameter("set_fps_mode", { mode: Number(b.dataset.fps) });
+    });
+  }
+
+  function renderRotationPage() {
+    const t = tr();
+    const s = store.state;
+    const stage = document.getElementById("main-stage");
+    let angle = s.sensor_rotation;
+
+    stage.innerHTML = `
+      <section class="dpi-hero">
+        ${window.VgnMouseSvg.renderTop({ ledColor: activeLedColor(), compact: false })}
+      </section>
+
+      <section class="stage-lower rotation-panel">
+        <div class="rotation-header">
+          <span class="tab-btn is-active rotation-pill">${t.nav.rotation}</span>
+          <div class="rotation-sub">${t.rotation.desc}</div>
+        </div>
+
+        <div class="rotation-layout">
+          <div class="rotation-left">
+            <div class="dial-controls">
+              <div class="step-col">
+                <button class="rot-step-btn" data-delta="-1">-1°</button>
+                <button class="rot-step-btn" data-delta="-5">-5°</button>
+                <button class="rot-step-btn" data-delta="-10">-10°</button>
+              </div>
+
+              <div class="dial-stage">
+                <div class="dial-interactive" id="rot-dial">
+                  ${window.VgnMouseSvg.renderRotationDial({ angle })}
+                </div>
+                <button id="rot-reset" class="rot-reset-btn">${t.rotation.resetZero}</button>
+              </div>
+
+              <div class="step-col">
+                <button class="rot-step-btn" data-delta="1">+1°</button>
+                <button class="rot-step-btn" data-delta="5">+5°</button>
+                <button class="rot-step-btn" data-delta="10">+10°</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="rotation-divider" aria-hidden="true"></div>
+
+          <div class="rotation-right" id="wire-wrap">
+            ${window.VgnMouseSvg.renderWireframe({ angle })}
+          </div>
+        </div>
+      </section>
+    `;
+
+    const updatePreview = (deg, animate = false) => {
+      angle = Math.max(-90, Math.min(90, Math.round(deg)));
+      const needleGroup = document.getElementById("rot-needle-group");
+      const valEl = document.getElementById("rot-val");
+      const arcEl = document.getElementById("rot-active-arc");
+      const rimEl = document.getElementById("rot-active-rim");
+      const wireGroup = document.getElementById("wire-mouse-group");
+
+      if (needleGroup) {
+        needleGroup.classList.toggle("is-smooth", animate);
+        needleGroup.setAttribute("transform", `rotate(${angle * 1.5} 148 144)`);
+      }
+      if (valEl) valEl.textContent = `${angle}°`;
+      if (arcEl) arcEl.setAttribute("d", window.VgnMouseSvg.rotationArcPath(148, 144, 88, angle));
+      if (rimEl) rimEl.setAttribute("d", window.VgnMouseSvg.rotationArcPath(148, 144, 104, angle));
+      if (wireGroup) {
+        wireGroup.classList.toggle("is-smooth", animate);
+        wireGroup.setAttribute("transform", `rotate(${angle} 105 125)`);
+      }
+    };
+
+    const commitRotation = (targetDeg) => {
+      if (rotCommitTimer) {
+        clearTimeout(rotCommitTimer);
+        rotCommitTimer = null;
+      }
+      if (targetDeg !== store.state?.sensor_rotation) {
+        setParameter("set_sensor_rotation", { degrees: targetDeg });
+      }
+    };
+
+    stage.querySelectorAll("[data-delta]").forEach((btn) => {
+      btn.onclick = () => {
+        updatePreview(angle + Number(btn.dataset.delta), true);
+        if (rotCommitTimer) clearTimeout(rotCommitTimer);
+        rotCommitTimer = setTimeout(() => commitRotation(angle), 220);
+      };
+    });
+
+    document.getElementById("rot-reset").onclick = () => {
+      updatePreview(0, true);
+      commitRotation(0);
+    };
+
+    const dial = document.getElementById("rot-dial");
+    let dragging = false;
+    dial.syncAngle = () => {
+      if (!dragging && !rotCommitTimer) updatePreview(store.state.sensor_rotation, true);
+    };
+    const calcPointerAngle = (ev) => {
+      const svg = dial.querySelector(".rot-dial-svg") || dial;
+      const rect = svg.getBoundingClientRect();
+      const cx = rect.left + rect.width * (148 / 296);
+      const cy = rect.top + rect.height * (144 / 254);
+      const rawDeg = (Math.atan2(ev.clientX - cx, -(ev.clientY - cy)) * 180) / Math.PI;
+      if (Math.abs(rawDeg) > 135) {
+        return angle >= 0 ? 90 : -90;
+      }
+      return Math.max(-90, Math.min(90, Math.round(rawDeg / 1.5)));
+    };
+    dial.onpointerdown = (ev) => {
+      if (rotCommitTimer) {
+        clearTimeout(rotCommitTimer);
+        rotCommitTimer = null;
+      }
+      dragging = true;
+      dial.setPointerCapture(ev.pointerId);
+      updatePreview(calcPointerAngle(ev), false);
+    };
+    dial.onpointermove = (ev) => {
+      if (!dragging) return;
+      updatePreview(calcPointerAngle(ev), false);
+    };
+    dial.onpointerup = () => {
+      if (!dragging) return;
+      dragging = false;
+      commitRotation(angle);
+    };
+    dial.onpointercancel = () => {
+      if (!dragging) return;
+      dragging = false;
+      updatePreview(store.state.sensor_rotation, true);
+    };
+  }
+
+  function renderParamsPage() {
+    const t = tr();
+    const s = store.state;
+    const stage = document.getElementById("main-stage");
+
+    const toggleCard = (id, title, desc, checked) => `
+      <section class="card">
+        <div class="param-header">
+          <div>
+            <div class="card-title">${title}</div>
+            <div class="card-sub" style="margin:0;">${desc}</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="${id}" ${checked ? "checked" : ""}/>
+            <span class="switch-track"></span>
+          </label>
+        </div>
+      </section>
+    `;
+
+    stage.innerHTML = `
+      <div class="params-grid">
+        <section class="card">
+          <div class="card-title">${t.params.lodTitle}</div>
+          <div class="card-sub">${t.params.lodDesc}</div>
+          <div class="pill-choices">
+            ${s.lod_options
+              .map((o) => `<button class="choice-btn ${s.lod_code === o.code ? "is-active" : ""}" data-lod="${o.code}">${o.label}</button>`)
+              .join("")}
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-title">${t.params.latencyTitle}</div>
+          <div class="card-sub">${t.params.latencyDesc}</div>
+          <div class="pill-choices">
+            <button class="choice-btn ${s.latency_mode === 0 ? "is-active" : ""}" data-lat="0">${t.params.stableMode}</button>
+            <button class="choice-btn ${s.latency_mode === 1 ? "is-active" : ""}" data-lat="1">${t.params.extremeMode}</button>
+          </div>
+        </section>
+
+        ${toggleCard("sw-motion", t.params.motionSyncTitle, t.params.motionSyncDesc, s.motion_sync)}
+
+        <section class="card">
+          <div class="card-title">${t.params.debounceTitle}</div>
+          <div class="card-sub">${t.params.debounceDesc}</div>
+          <div class="pill-choices">
+            ${DEBOUNCE_OPTIONS.map((ms) => `<button class="choice-btn ${s.debounce_ms === ms ? "is-active" : ""}" data-deb="${ms}">${ms}ms</button>`).join("")}
+          </div>
+        </section>
+
+        ${toggleCard("sw-angle", t.params.angleSnapTitle, t.params.angleSnapDesc, s.angle_snap)}
+
+        <section class="card">
+          <div class="card-title">${t.params.sleepTitle}</div>
+          <div class="card-sub">${t.params.sleepDesc}</div>
+          <div class="pill-choices">
+            ${SLEEP_OPTIONS.map((o) => `<button class="choice-btn ${s.sleep_seconds === o.sec ? "is-active" : ""}" data-sleep="${o.sec}">${o.label}</button>`).join("")}
+          </div>
+        </section>
+
+        ${toggleCard("sw-ripple", t.params.rippleTitle, t.params.rippleDesc, s.ripple_control)}
+      </div>
+    `;
+
+    stage.querySelectorAll("[data-lod]").forEach((b) => {
+      b.onclick = () => setParameter("set_lod", { code: Number(b.dataset.lod) });
+    });
+    stage.querySelectorAll("[data-lat]").forEach((b) => {
+      b.onclick = () => setParameter("set_latency_mode", { mode: Number(b.dataset.lat) });
+    });
+    stage.querySelectorAll("[data-deb]").forEach((b) => {
+      b.onclick = () => setParameter("set_debounce", { ms: Number(b.dataset.deb) });
+    });
+    stage.querySelectorAll("[data-sleep]").forEach((b) => {
+      b.onclick = () => setParameter("set_sleep_time", { seconds: Number(b.dataset.sleep) });
+    });
+    document.getElementById("sw-motion").onchange = (ev) => setParameter("set_motion_sync", { enabled: ev.target.checked });
+    document.getElementById("sw-angle").onchange = (ev) => setParameter("set_angle_snap", { enabled: ev.target.checked });
+    document.getElementById("sw-ripple").onchange = (ev) => setParameter("set_ripple_control", { enabled: ev.target.checked });
+  }
+
+  Object.assign(app, { renderPerformancePage, renderParamsPage, renderRotationPage });
+})();

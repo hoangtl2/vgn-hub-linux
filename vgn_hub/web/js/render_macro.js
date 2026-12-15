@@ -1,0 +1,202 @@
+(() => {
+  "use strict";
+  const app = window.VgnApp;
+  const { CODE_TO_HID, store, tr, escHtml, hidLabel, showToast } = app;
+  const { rpc } = app;
+
+  function renderMacrosPage() {
+    const t = tr();
+    const stage = document.getElementById("main-stage");
+    const macros = store.config.macros;
+    const cur = macros[store.selectedMacroSlot] || { slot: 0, name: "Macro 1", repeat: 1, events: [] };
+
+    const slotsHtml = macros
+      .map(
+        (m) => `
+      <button class="macro-slot-btn ${m.slot === store.selectedMacroSlot ? "is-active" : ""}" data-mslot="${m.slot}">
+        <span>${m.name}</span>
+        <span style="opacity:0.7;">${m.events.length}</span>
+      </button>`
+      )
+      .join("");
+
+    const stepsHtml = cur.events.length
+      ? cur.events
+          .map((ev, idx) => {
+            const label =
+              ev.device === "mouse"
+                ? `Mouse #${ev.code}`
+                : hidLabel(ev.code);
+            return `
+              <div class="macro-step-row">
+                <span style="width:22px;color:var(--text-dim);">#${idx + 1}</span>
+                <span style="font-weight:700;flex:1;">${label}</span>
+                <span style="color:${ev.down ? "#6ee7b7" : "#fbbf24"};width:76px;">${ev.down ? "↓ " + t.macro.down : "↑ " + t.macro.up}</span>
+                <input class="num-input" type="number" min="0" max="65535" value="${ev.delay_ms}" data-mdelay="${idx}" style="width:74px;"/>
+                <span style="font-size:11px;color:var(--text-dim);">ms</span>
+                <button class="seg-btn" data-mdel="${idx}">✕</button>
+              </div>`;
+          })
+          .join("")
+      : `<div style="color:var(--text-dim);padding:24px;text-align:center;">${t.macro.emptySteps}</div>`;
+
+    stage.innerHTML = `
+      <div class="macro-grid">
+        <section class="card" style="padding:12px;">
+          <div class="card-title" style="margin-bottom:8px;">${t.macro.listTitle}</div>
+          <div class="macro-list">${slotsHtml}</div>
+        </section>
+
+        <section class="card" style="display:flex;flex-direction:column;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+            <div class="card-title" style="margin:0;">${t.macro.editorTitle}</div>
+            <div style="display:flex;gap:8px;">
+              <button id="macro-add-key" class="btn-secondary">${t.macro.addKeyStep}</button>
+              <button id="macro-clear" class="btn-secondary">${t.macro.clearEvents}</button>
+            </div>
+          </div>
+          <div style="display:flex;gap:10px;margin-top:10px;">
+            <label style="flex:1;font-size:11.5px;color:var(--text-muted);">${t.macro.nameLabel}
+              <input id="macro-name" class="text-input full-width" style="margin-top:4px;" value="${escHtml(cur.name)}"/>
+            </label>
+            <label style="width:110px;font-size:11.5px;color:var(--text-muted);">${t.macro.repeatLabel}
+              <input id="macro-repeat" class="num-input full-width" type="number" min="1" max="65535" style="margin-top:4px;" value="${cur.repeat}"/>
+            </label>
+          </div>
+          <div class="macro-steps">${stepsHtml}</div>
+        </section>
+
+        <section class="card" style="display:flex;flex-direction:column;justify-content:space-between;">
+          <div>
+            <div class="card-title">${t.macro.recorderTitle}</div>
+            <div id="rec-box" class="rec-box ${store.isRecording ? "is-recording" : ""}" tabindex="0">
+              <p style="font-size:12px;color:var(--text-muted);line-height:1.45;">
+                ${store.isRecording ? t.macro.recordingHint : t.macro.idleHint}
+              </p>
+              <button id="btn-rec-toggle" class="${store.isRecording ? "btn-danger" : "btn-primary"}" style="margin-top:12px;">
+                ${store.isRecording ? t.macro.stopRec : t.macro.startRec}
+              </button>
+            </div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            <button id="macro-save" class="btn-primary full-width">${t.macro.saveToMouse}</button>
+            <button id="macro-read" class="btn-secondary full-width">${t.macro.readFromMouse}</button>
+          </div>
+        </section>
+      </div>
+    `;
+
+    stage.querySelectorAll("[data-mslot]").forEach((b) => {
+      b.onclick = () => {
+        store.isRecording = false;
+        store.selectedMacroSlot = Number(b.dataset.mslot);
+        renderMacrosPage();
+      };
+    });
+
+    document.getElementById("macro-name").onchange = (ev) => {
+      cur.name = ev.target.value.trim() || `Macro ${cur.slot + 1}`;
+      renderMacrosPage();
+    };
+    document.getElementById("macro-repeat").onchange = (ev) => {
+      cur.repeat = Math.max(1, Math.min(65535, Number(ev.target.value) || 1));
+    };
+
+    stage.querySelectorAll("[data-mdelay]").forEach((inp) => {
+      inp.onchange = () => {
+        cur.events[Number(inp.dataset.mdelay)].delay_ms = Math.max(0, Math.min(65535, Number(inp.value) || 0));
+      };
+    });
+
+    stage.querySelectorAll("[data-mdel]").forEach((btn) => {
+      btn.onclick = () => {
+        cur.events.splice(Number(btn.dataset.mdel), 1);
+        renderMacrosPage();
+      };
+    });
+
+    document.getElementById("macro-add-key").onclick = () => {
+      if (cur.events.length + 2 > 63) return;
+      cur.events.push({ device: "keyboard", code: 0x04, down: true, delay_ms: 20 });
+      cur.events.push({ device: "keyboard", code: 0x04, down: false, delay_ms: 20 });
+      renderMacrosPage();
+    };
+
+    document.getElementById("macro-clear").onclick = () => {
+      cur.events = [];
+      renderMacrosPage();
+    };
+
+    const recBox = document.getElementById("rec-box");
+    const pushRecorded = (device, code, down) => {
+      if (!store.isRecording || cur.events.length >= 63) return;
+      const now = performance.now();
+      const delay = store.lastRecTime ? Math.min(65535, Math.max(1, Math.round(now - store.lastRecTime))) : 10;
+      store.lastRecTime = now;
+      cur.events.push({ device, code, down, delay_ms: delay });
+      renderMacrosPage();
+      document.getElementById("rec-box")?.focus();
+    };
+
+    document.getElementById("btn-rec-toggle").onclick = (ev) => {
+      ev.stopPropagation();
+      store.isRecording = !store.isRecording;
+      store.lastRecTime = 0;
+      renderMacrosPage();
+      if (store.isRecording) document.getElementById("rec-box")?.focus();
+    };
+
+    if (store.isRecording) {
+      recBox.focus();
+      recBox.onkeydown = (ev) => {
+        ev.preventDefault();
+        if (ev.repeat) return;
+        const hid = CODE_TO_HID[ev.code];
+        if (hid) pushRecorded("keyboard", hid, true);
+      };
+      recBox.onkeyup = (ev) => {
+        ev.preventDefault();
+        const hid = CODE_TO_HID[ev.code];
+        if (hid) pushRecorded("keyboard", hid, false);
+      };
+      recBox.onmousedown = (ev) => {
+        if (ev.target.tagName === "BUTTON") return;
+        const btnMap = { 0: 1, 2: 2, 1: 3, 4: 4, 3: 5 };
+        const code = btnMap[ev.button];
+        if (code) pushRecorded("mouse", code, true);
+      };
+      recBox.onmouseup = (ev) => {
+        if (ev.target.tagName === "BUTTON") return;
+        const btnMap = { 0: 1, 2: 2, 1: 3, 4: 4, 3: 5 };
+        const code = btnMap[ev.button];
+        if (code) pushRecorded("mouse", code, false);
+      };
+    }
+
+    document.getElementById("macro-save").onclick = async () => {
+      store.isRecording = false;
+      try {
+        const res = await rpc("save_macro", cur);
+        if (res?.macros) store.config.macros = res.macros;
+        showToast(tr().saved);
+        renderMacrosPage();
+      } catch (err) {
+        showToast(tr().errorPrefix + err.message, true);
+      }
+    };
+
+    document.getElementById("macro-read").onclick = async () => {
+      try {
+        const res = await rpc("read_macro", { slot: cur.slot });
+        if (res?.macro) {
+          store.config.macros[cur.slot] = res.macro;
+          renderMacrosPage();
+        }
+      } catch (err) {
+        showToast(tr().errorPrefix + err.message, true);
+      }
+    };
+  }
+
+  Object.assign(app, { renderMacrosPage });
+})();

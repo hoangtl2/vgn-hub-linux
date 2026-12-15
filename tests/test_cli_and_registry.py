@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import io
 import json
+import tempfile
 import unittest
 from contextlib import redirect_stdout
 from unittest.mock import patch
 
 from vgn_hub import cli
+from vgn_hub.config import battery_cache_path, read_battery_cache, write_battery_cache
 from vgn_hub.keycodes import parse_key_combo
 from vgn_hub.protocols.base import BatteryInfo
 from vgn_hub.registry import find_device_spec, list_supported_models
@@ -16,6 +18,36 @@ from tests.test_ry_protocol import MockFeatureTransport
 
 
 class TestRegistryAndWaybar(unittest.TestCase):
+    def setUp(self):
+        runtime = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.dict("os.environ", XDG_RUNTIME_DIR=runtime))
+
+    def test_cache_validity(self):
+        battery = BatteryInfo(64, True, False, True, "Mouse", "391d:1a25")
+        write_battery_cache(battery, "receiver", now=100)
+        self.assertEqual(read_battery_cache(expected_path="receiver", now=114.9), battery)
+        self.assertIsNone(read_battery_cache(expected_path="wired", now=101))
+        self.assertIsNone(read_battery_cache(now=115))
+        battery_cache_path().write_text("{")
+        self.assertIsNone(read_battery_cache(now=101))
+
+    def test_waybar_cache_and_live_override(self):
+        tr = MockFeatureTransport()
+        cached = BatteryInfo(64, False, False, True, "Mouse", tr.info.vid_pid)
+        write_battery_cache(cached, tr.info.path)
+        with patch.object(cli, "discover_devices", return_value=[tr.info]) as discover, \
+                patch.object(cli, "FeatureHidTransport", return_value=tr) as factory:
+            with redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(cli.main(["battery", "--waybar"]), 0)
+            self.assertEqual(json.loads(output.getvalue()), cached.to_waybar_json())
+            discover.assert_called_once_with(check_access=False)
+            factory.assert_not_called()
+            with redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(cli.main(["battery", "--waybar", "--no-cache"]), 0)
+            factory.assert_called_once()
+            self.assertIn("88%", json.loads(output.getvalue())["text"])
+            self.assertEqual(read_battery_cache().percent, 88)
+
     def test_registry_lookup(self) -> None:
         wired = find_device_spec(0x391D, 0x1028)
         wireless = find_device_spec(0x391D, 0x1A25)
