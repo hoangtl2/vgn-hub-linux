@@ -103,7 +103,8 @@
   }
 
   function syncSupremeMode() {
-    const mode = store.connected && store.view === "editor" ? store.state?.fps_mode : null;
+    const inEditor = Boolean(store.connected) && store.view === "editor";
+    const mode = inEditor ? store.state?.fps_mode : null;
     const confirmed = mode === 0 || mode === 1;
     const supremeActive = mode === 1;
     const apexActive = supremeActive && store.state?.latency_mode === 1;
@@ -114,9 +115,9 @@
     document.body.classList.toggle("mode-supreme", supremeActive);
     document.body.classList.toggle("mode-apex", apexActive);
     const pill = document.getElementById("pill-supreme");
-    if (pill.hidden === supremeActive) pill.hidden = !supremeActive;
+    if (pill.hidden === inEditor) pill.hidden = !inEditor;
     const label = document.getElementById("pill-supreme-label");
-    const text = apexActive ? "APEX · 20K + EXTREME" : "20K · LIVE";
+    const text = apexActive ? "APEX · 20K + EXTREME" : supremeActive ? "20K · LIVE" : "ECO · SMART";
     if (label.textContent !== text) label.textContent = text;
   }
 

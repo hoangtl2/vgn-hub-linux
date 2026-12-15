@@ -19,6 +19,7 @@
       toggle.setAttribute("aria-pressed", String(extreme));
     }
     const values = {
+      scan: s.fps_mode === 1 ? "≥20K FPS" : "ECO SMART",
       sensor: s.sensor || "—",
       polling: `${s.polling_hz} Hz`,
       interval: formatIntervalMs(s.polling_hz),
@@ -36,13 +37,41 @@
       `<path transform="rotate(${i * 15} 150 150)" d="M150 9v${i % 6 ? 6 : 12}"/>`
     ).join("");
     return `
-      <svg class="perf-reticle" aria-hidden="true" viewBox="0 0 300 300" fill="none" stroke="currentColor">
-        <g class="reticle-outer">
-          <circle cx="150" cy="150" r="141" opacity=".45"/>
+      <svg class="perf-reticle" aria-hidden="true" viewBox="0 0 300 300" fill="none">
+        <defs>
+          <linearGradient id="cryo-metallic" gradientUnits="userSpaceOnUse" x1="60" y1="40" x2="240" y2="260">
+            <stop offset="0%" stop-color="#ffffff"/>
+            <stop offset="22%" stop-color="#67e8f9"/>
+            <stop offset="48%" stop-color="#2563eb"/>
+            <stop offset="62%" stop-color="#0e2240"/>
+            <stop offset="82%" stop-color="#38bdf8"/>
+            <stop offset="100%" stop-color="#ffffff"/>
+          </linearGradient>
+          <linearGradient id="crimson-metallic" gradientUnits="userSpaceOnUse" x1="60" y1="40" x2="240" y2="260">
+            <stop offset="0%" stop-color="#ffffff"/>
+            <stop offset="20%" stop-color="#ff9db0"/>
+            <stop offset="46%" stop-color="#ff1744"/>
+            <stop offset="62%" stop-color="#450516"/>
+            <stop offset="82%" stop-color="#ff2e55"/>
+            <stop offset="100%" stop-color="#ffffff"/>
+          </linearGradient>
+          <linearGradient id="apex-chrome" gradientUnits="userSpaceOnUse" x1="60" y1="40" x2="240" y2="260">
+            <stop offset="0%" stop-color="#ffffff"/>
+            <stop offset="16%" stop-color="#ffd6de"/>
+            <stop offset="38%" stop-color="#ff1744"/>
+            <stop offset="52%" stop-color="#ffffff"/>
+            <stop offset="70%" stop-color="#ff335c"/>
+            <stop offset="84%" stop-color="#6b051c"/>
+            <stop offset="100%" stop-color="#ffffff"/>
+          </linearGradient>
+        </defs>
+        <g class="reticle-outer" stroke-width="1.6">
+          <circle cx="150" cy="150" r="141" stroke-width="1" opacity=".8"/>
           ${ticks}
         </g>
         <circle class="reticle-inner" cx="150" cy="150" r="117" stroke-dasharray="18 6 2 6" opacity=".7"/>
-        <path d="M19 25h12m-6-6v12 M269 25h12m-6-6v12 M19 275h12m-6-6v12 M269 275h12m-6-6v12"/>
+        <circle class="reticle-sheen" cx="150" cy="150" r="141" pathLength="360" stroke-dasharray="55 125" stroke-linecap="round"/>
+        <path opacity=".6" d="M19 25h12m-6-6v12 M269 25h12m-6-6v12 M19 275h12m-6-6v12 M269 275h12m-6-6v12"/>
       </svg>`;
   }
 
@@ -94,7 +123,7 @@
         ${renderReticle()}
         <dl class="perf-wing wing-left">
           <dt>SENSOR</dt><dd data-readout="sensor"></dd>
-          <dt>SCAN</dt><dd>≥20K FPS</dd>
+          <dt>SCAN</dt><dd data-readout="scan"></dd>
         </dl>
         <dl class="perf-wing wing-right">
           <dt>POLLING</dt><dd data-readout="polling"></dd>
