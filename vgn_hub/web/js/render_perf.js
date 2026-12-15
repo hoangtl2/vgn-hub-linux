@@ -11,7 +11,86 @@
     return `${Number.isInteger(ms) ? ms.toFixed(1) : Number(ms.toFixed(3))} ms`;
   }
 
+  function bindPollTest(stage) {
+    const pad = stage.querySelector("#poll-test-pad");
+    const current = stage.querySelector("#poll-current");
+    const peak = stage.querySelector("#poll-peak");
+    const graph = pad.querySelector("polyline");
+    const times = [];
+    const samples = [];
+    let maximum = 0;
+    let lastDraw = null;
+    let idle;
+
+    function stop() {
+      clearTimeout(idle);
+      times.length = 0;
+      lastDraw = null;
+      current.textContent = "0";
+    }
+
+    pad.onpointermove = ev => {
+      const events = ev.getCoalescedEvents ? ev.getCoalescedEvents() : [ev];
+      for (const point of events.length ? events : [ev]) times.push(point.timeStamp);
+      const now = times[times.length - 1];
+      while (times[0] < now - 400) times.shift();
+      clearTimeout(idle);
+      idle = setTimeout(stop, 400);
+      // Allow a short warm-up to avoid a spurious peak from a single interval.
+      const elapsed = now - times[0];
+      if (elapsed < 50 || (lastDraw !== null && now - lastDraw < 40)) return;
+      lastDraw = now;
+      const hz = Math.round(1000 * (times.length - 1) / elapsed);
+      maximum = Math.max(maximum, hz);
+      current.textContent = String(hz);
+      peak.textContent = String(maximum);
+      samples.push(hz);
+      if (samples.length > 41) samples.shift();
+      graph.setAttribute("points", samples.map((rate, i) =>
+        `${i * 5},${29 - 27 * rate / maximum}`).join(" "));
+    };
+    stage.querySelector("#poll-reset").onclick = () => {
+      stop();
+      maximum = 0;
+      peak.textContent = "0";
+      samples.length = 0;
+      graph.setAttribute("points", "");
+    };
+  }
+
+  function bindDebounceTest(stage) {
+    const interval = stage.querySelector("#click-interval");
+    const count = stage.querySelector("#click-count");
+    const warning = stage.querySelector("#click-warning");
+    let last = null;
+    let clicks = 0;
+    stage.querySelector("#debounce-test-btn").onclick = ev => {
+      if (last !== null) {
+        const delta = ev.timeStamp - last;
+        interval.textContent = Math.round(delta) + " ms";
+        if (delta < 50) warning.hidden = false;
+      }
+      last = ev.timeStamp;
+      count.textContent = String(++clicks);
+    };
+    stage.querySelector("#click-reset").onclick = () => {
+      last = null;
+      clicks = 0;
+      count.textContent = "0";
+      interval.textContent = "— ms";
+      warning.hidden = true;
+    };
+  }
+
   function patchReadouts(stage, s) {
+    const meter = stage.querySelector("#battery-impact");
+    if (meter) {
+      const fast = s.fps_mode === 1;
+      const level = s.polling_hz >= 8000 || (fast && s.polling_hz >= 4000) ? "high"
+        : fast || s.polling_hz >= 2000 ? "balanced" : "low";
+      meter.dataset.level = level;
+      meter.querySelector("strong").textContent = tr().lab[level];
+    }
     const extreme = s.latency_mode === 1;
     const toggle = stage.querySelector("#btn-apex-latency");
     if (toggle) {
@@ -179,11 +258,25 @@
                 <div class="mode-card-desc">${t.perf.supremeDesc}</div>
               </button>
             </div>
+            <div id="battery-impact" class="lab-line">
+              ${t.lab.drain}<span aria-hidden="true"><i></i><i></i><i></i></span><strong></strong>
+            </div>
           </section>
         </div>
+        <section class="card lab-line poll-lab">
+          <div id="poll-test-pad">${t.lab.sweep}
+            <svg viewBox="0 0 200 32" preserveAspectRatio="none" aria-hidden="true">
+              <polyline fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/>
+            </svg>
+          </div>
+          <span>${t.lab.current} <b id="poll-current">0</b> Hz</span>
+          <span>${t.lab.peak} <b id="poll-peak">0</b> Hz</span>
+          <button class="seg-btn" id="poll-reset">${t.lab.resetTest}</button>
+        </section>
       </section>
     `;
 
+    bindPollTest(stage);
     app.syncHeroAura(app.heroTier(s), false);
     app.mountHeroAura(stage.querySelector("#perf-aura-canvas"), stage.querySelector(".perf-hero"));
     patchReadouts(stage, s);
@@ -484,6 +577,13 @@
           <div class="pill-choices">
             ${DEBOUNCE_OPTIONS.map((ms) => `<button class="choice-btn ${s.debounce_ms === ms ? "is-active" : ""}" data-deb="${ms}">${ms}ms</button>`).join("")}
           </div>
+          <div class="lab-line">
+            <button class="choice-btn" id="debounce-test-btn">${t.lab.testClick}</button>
+            <b id="click-interval">— ms</b>
+            <span>${t.lab.clicks} <b id="click-count">0</b></span>
+            <button class="seg-btn" id="click-reset">${t.lab.resetTest}</button>
+            <span id="click-warning" class="pill pill-err" hidden>${t.lab.rapid} &lt; 50 ms</span>
+          </div>
         </section>
 
         ${toggleCard("sw-angle", t.params.angleSnapTitle, t.params.angleSnapDesc, s.angle_snap)}
@@ -500,6 +600,7 @@
       </div>
     `;
 
+    bindDebounceTest(stage);
     stage.querySelectorAll("[data-lod]").forEach((b) => {
       b.onclick = () => setParameter("set_lod", { code: Number(b.dataset.lod) });
     });

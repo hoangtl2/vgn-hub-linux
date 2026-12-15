@@ -4,6 +4,22 @@
   const { CODE_TO_HID, store, tr, escHtml, hidLabel, showToast } = app;
   const { rpc } = app;
 
+  function stepIcon(path) {
+    return `<svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none"
+      stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="${path}"/></svg>`;
+  }
+
+  function timeline(events, t) {
+    const delays = events.map(ev => Math.max(0, Number(ev.delay_ms) || 0));
+    const total = delays.reduce((sum, delay) => sum + delay, 0);
+    return `${t.lab.total}: ${total} ms · ${events.length}/63 ${t.lab.events}
+      <div class="macro-track">${events.map((ev, i) =>
+        `<i class="${ev.down ? "key-down" : "key-up"}" style="flex-grow:${delays[i] || (total ? 0 : 1)}"
+            title="#${i + 1} · ${ev.down ? t.macro.down : t.macro.up} · ${delays[i]} ms"></i>`
+      ).join("")}</div>`;
+  }
+
   function renderMacrosPage() {
     const t = tr();
     const stage = document.getElementById("main-stage");
@@ -14,7 +30,7 @@
       .map(
         (m) => `
       <button class="macro-slot-btn ${m.slot === store.selectedMacroSlot ? "is-active" : ""}" data-mslot="${m.slot}">
-        <span>${m.name}</span>
+        <span>${escHtml(m.name)}</span>
         <span style="opacity:0.7;">${m.events.length}</span>
       </button>`
       )
@@ -31,10 +47,13 @@
               <div class="macro-step-row">
                 <span style="width:22px;color:var(--text-dim);">#${idx + 1}</span>
                 <span style="font-weight:700;flex:1;">${label}</span>
-                <span style="color:${ev.down ? "#6ee7b7" : "#fbbf24"};width:76px;">${ev.down ? "↓ " + t.macro.down : "↑ " + t.macro.up}</span>
+                <span class="step-action ${ev.down ? "key-down" : "key-up"}">
+                  ${stepIcon(ev.down ? "M8 2v12m-5-5 5 5 5-5" : "M8 14V2M3 7l5-5 5 5")}
+                  ${ev.down ? t.macro.down : t.macro.up}
+                </span>
                 <input class="num-input" type="number" min="0" max="65535" value="${ev.delay_ms}" data-mdelay="${idx}" style="width:74px;"/>
                 <span style="font-size:11px;color:var(--text-dim);">ms</span>
-                <button class="seg-btn" data-mdel="${idx}">✕</button>
+                <button class="seg-btn" data-mdel="${idx}" aria-label="${t.lab.removeStep} ${idx + 1}">${stepIcon("M3 3l10 10M13 3 3 13")}</button>
               </div>`;
           })
           .join("")
@@ -63,6 +82,7 @@
               <input id="macro-repeat" class="num-input full-width" type="number" min="1" max="65535" style="margin-top:4px;" value="${cur.repeat}"/>
             </label>
           </div>
+          <div id="macro-timeline">${timeline(cur.events, t)}</div>
           <div class="macro-steps">${stepsHtml}</div>
         </section>
 
@@ -104,7 +124,10 @@
 
     stage.querySelectorAll("[data-mdelay]").forEach((inp) => {
       inp.onchange = () => {
-        cur.events[Number(inp.dataset.mdelay)].delay_ms = Math.max(0, Math.min(65535, Number(inp.value) || 0));
+        const delay = Math.max(0, Math.min(65535, Math.round(Number(inp.value) || 0)));
+        inp.value = delay;
+        cur.events[Number(inp.dataset.mdelay)].delay_ms = delay;
+        stage.querySelector("#macro-timeline").innerHTML = timeline(cur.events, t);
       };
     });
 

@@ -27,6 +27,7 @@ except (ImportError, ValueError):
 class TestGuiConfigAndWallpaper(unittest.TestCase):
     def test_default_config_contains_wallpaper_and_finish(self) -> None:
         cfg = config._default_config()
+        self.assertEqual(cfg["profile_names"], ["Profile 1", "Profile 2", "Profile 3", "Profile 4"])
         self.assertEqual(cfg["mouse_finish"], "obsidian")
         self.assertIn("wallpaper", cfg)
         wp = cfg["wallpaper"]
@@ -55,6 +56,7 @@ class TestGuiConfigAndWallpaper(unittest.TestCase):
             ), patch.object(config, "WALLPAPER_DIR", wp_dir):
                 loaded = config._load_config()
 
+            self.assertEqual(loaded["profile_names"], list(config.DEFAULT_PROFILE_NAMES))
             self.assertEqual(loaded["lang"], "en")
             self.assertEqual(loaded["theme"], "solid")
             self.assertEqual(loaded["mouse_finish"], "obsidian")
@@ -63,6 +65,25 @@ class TestGuiConfigAndWallpaper(unittest.TestCase):
             self.assertEqual(loaded["macros"][0]["name"], "Burst")
             self.assertEqual(loaded["macros"][0]["repeat"], 3)
             self.assertEqual(len(loaded["macros"]), 16)
+
+    def test_profile_names_normalization(self) -> None:
+        self.assertEqual(config._normalize_profile_names(None), list(config.DEFAULT_PROFILE_NAMES))
+        self.assertEqual(
+            config._normalize_profile_names(["  ", "  " + "Đ" * 30, 42]),
+            ["Profile 1", "Đ" * 24, "Profile 3", "Profile 4"],
+        )
+
+    def test_profile_names_persistence(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, patch.object(config, "CONFIG_DIR", Path(tmp)), patch.object(
+            config, "CONFIG_FILE", Path(tmp) / "config.json"
+        ):
+            cfg = config._default_config()
+            cfg["profile_names"] = ["  Đồ họa ", "", "FPS", "Work", "extra"]
+            config._save_config(cfg)
+            loaded = config._load_config()
+            self.assertEqual(loaded["profile_names"], ["Đồ họa", "Profile 2", "FPS", "Work"])
+            config._save_config(loaded)
+            self.assertEqual(config._load_config()["profile_names"], loaded["profile_names"])
 
     def test_normalize_wallpaper_clamps_and_resolves_custom_image(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

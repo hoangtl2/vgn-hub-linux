@@ -20,6 +20,7 @@
     let cardHtml = "";
     if (store.connected && store.state) {
       const s = store.state;
+      const tier = { basic: "ECO", supreme: "20K", apex: "APEX" }[app.heroTier(s)];
       const connLabel = s.is_demo
         ? t.lobby.demoConn
         : s.is_wireless
@@ -44,6 +45,10 @@
             <span class="lobby-cta-pill">${escHtml(t.lobby.configureCta)} →</span>
           </div>
 
+          <div class="lobby-spec" data-tier="${tier}">
+            <span>${escHtml(s.sensor)}<br><span data-telemetry="activeDpi">${s.dpi_stages[s.active_dpi]?.x ?? 0}</span> DPI · ${s.polling_hz} Hz</span>
+            <strong>${tier}</strong>
+          </div>
           <div class="lobby-card-status">
             <span class="lobby-status-item">
               <span class="lobby-bat-pill"><span class="lobby-bat-fill" style="width:${Math.max(10, batPct)}%"></span></span>

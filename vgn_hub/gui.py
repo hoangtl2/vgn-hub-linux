@@ -33,6 +33,7 @@ from .config import (
     _default_wallpaper,
     _install_custom_wallpaper,
     _load_config,
+    _normalize_profile_names,
     _normalize_wallpaper,
     _save_config,
     _serialize_device,
@@ -465,6 +466,8 @@ class VgnHubWindow(Adw.ApplicationWindow):
                 GLib.idle_add(self._apply_window_theme, self._config["theme"])
             if params.get("mouse_finish") in MOUSE_FINISHES:
                 self._config["mouse_finish"] = params["mouse_finish"]
+            if isinstance(params.get("profile_names"), list):
+                self._config["profile_names"] = _normalize_profile_names(params["profile_names"])
             if isinstance(params.get("wallpaper"), dict):
                 self._config["wallpaper"] = _normalize_wallpaper(
                     params["wallpaper"],

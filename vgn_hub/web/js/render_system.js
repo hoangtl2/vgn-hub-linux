@@ -56,12 +56,23 @@
       <div class="params-grid">
         <section class="card">
           <div class="card-title">${t.system.deviceTitle}</div>
-          <div class="card-sub">${s.device_name} (${s.vid_pid}) · ${s.hidraw_path} · fw v${s.firmware}</div>
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+          <div class="card-sub">${s.device_name} (${s.vid_pid}) · ${s.hidraw_path}</div>
+          <div class="hardware-strip">
+            <dl class="diagnostics">
+              <div><dt>${t.lab.sensor}</dt><dd>${app.escHtml(s.sensor)}</dd></div>
+              <div><dt>${t.lab.mouseFw}</dt><dd>${app.escHtml(s.firmware || "—")}</dd></div>
+              ${s.is_wireless ? `<div><dt>${t.lab.dongleFw}</dt><dd>${app.escHtml(s.dongle_firmware || "—")}</dd></div>` : ""}
+              <div><dt>${t.lab.connection}</dt><dd id="sys-connection">${app.escHtml(document.getElementById("conn-pill").textContent)}</dd></div>
+            </dl>
             <span class="pill ${store.catalog.udev_rule_installed ? "pill-ok" : "pill-err"}">
               ${store.catalog.udev_rule_installed ? t.system.udevOk : t.system.udevMissing}
             </span>
-            <button id="sys-factory" class="btn-danger">${t.restoreDefault}</button>
+          </div>
+          <button id="sys-factory" class="btn-danger">${t.restoreDefault}</button>
+          <div class="lab-line shortcuts">
+            <span><kbd>1–7</kbd> ${t.lab.switchPage}</span>
+            <span><kbd>Ctrl+R</kbd> ${t.lab.refresh}</span>
+            <span><kbd>Esc</kbd> ${t.lab.close}</span>
           </div>
         </section>
 
@@ -94,12 +105,16 @@
       }
     };
 
-    document.getElementById("sys-copy-waybar").onclick = async () => {
+    const copy = document.getElementById("sys-copy-waybar");
+    let copyTimer;
+    copy.onclick = async () => {
       try {
         await navigator.clipboard.writeText(waybarSnippet);
-        showToast(t.system.copied);
+        clearTimeout(copyTimer);
+        copy.textContent = `✓ ${t.system.copied}`;
+        copyTimer = setTimeout(() => { copy.textContent = t.system.copyWaybar; }, 1400);
       } catch {
-        showToast("Clipboard unavailable", true);
+        showToast(t.lab.copyError, true);
       }
     };
 

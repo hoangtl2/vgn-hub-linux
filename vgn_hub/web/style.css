@@ -2605,3 +2605,128 @@ body:is(.theme-solid, [data-blur="0"], :has(input[type="range"]:active, #rot-dia
 @media (max-width: 1120px) {
   .rot-modes, .rot-actions { flex-wrap: wrap; }
 }
+
+/* Profile actions stay separate from the device switch target. */
+.profile-row { position: relative; }
+.profile-row .profile-btn { padding-right: 38px; gap: 6px; }
+.profile-btn span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.profile-btn .dot { flex: none; }
+.profile-edit {
+  position: absolute;
+  inset: 4px 4px 4px auto;
+  width: 30px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .profile-row:not(:hover):not(:focus-within) .profile-edit { opacity: 0; }
+}
+.profile-edit:is(:hover, :focus-visible) { color: white; background: var(--bg-card-hover); }
+.profile-input { position: absolute; inset: 0; width: 100%; background: #171421; border-radius: var(--radius-sm); }
+
+.lobby-spec, .lab-line, .diagnostics, #macro-timeline {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+.lobby-spec {
+  --metal: #8beaff;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  margin-bottom: 10px;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  background: linear-gradient(100deg, var(--finish-glow), transparent), #12121c;
+  color: #fff;
+  font: 600 11px/1.6 monospace;
+  font-variant-numeric: tabular-nums;
+  box-shadow: inset 2px 0 var(--metal);
+}
+.lobby-spec[data-tier="20K"] { --metal: #ff94aa; }
+.lobby-spec[data-tier="APEX"] { --metal: #ffcede; }
+.lobby-spec strong {
+  color: var(--metal);
+  letter-spacing: 1px;
+  padding: 2px 7px;
+  border: 1px solid currentColor;
+  border-radius: 99px;
+  background: #14101d;
+}
+.lab-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.lab-line b { color: var(--text-main); }
+#battery-impact { color: var(--text-main); --level: #6ee7b7; }
+#battery-impact[data-level="balanced"] { --level: #fcd34d; }
+#battery-impact[data-level="high"] { --level: #ff94aa; }
+#battery-impact strong { color: var(--level); }
+#battery-impact span { display: flex; gap: 3px; margin-left: auto; }
+#battery-impact i { width: 16px; height: 6px; background: var(--border-strong); border-radius: 2px; }
+#battery-impact i:first-child,
+#battery-impact[data-level="balanced"] i:nth-child(2),
+#battery-impact[data-level="high"] i { background: var(--level); }
+.poll-lab.card { padding: 10px 12px; gap: 14px; }
+.poll-lab b { display: inline-block; min-width: 4ch; text-align: right; }
+#poll-test-pad {
+  flex: 1 1 210px;
+  padding: 8px 14px;
+  cursor: crosshair;
+  user-select: none;
+  text-align: center;
+  color: var(--accent-soft);
+  background: rgba(0,0,0,.25);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+}
+#poll-test-pad:hover { border-color: var(--accent-strong); }
+#poll-test-pad svg { display: block; width: 100%; height: 32px; pointer-events: none; }
+#debounce-test-btn { user-select: none; }
+#click-interval { min-width: 6ch; }
+
+#macro-timeline { margin-top: 14px; }
+.macro-track {
+  display: flex;
+  height: 9px;
+  margin-top: 6px;
+  gap: 1px;
+  background: rgba(0,0,0,.28);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.macro-track i { min-width: 2px; flex-basis: 0; background: currentColor; }
+.key-down { color: #6ee7b7; }
+.key-up { color: #fbbf24; }
+.step-action { display: inline-flex; align-items: center; gap: 4px; width: 76px; }
+.diagnostics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(124px, 1fr));
+  gap: 12px;
+  margin: 0 0 10px;
+}
+.hardware-strip {
+  margin-bottom: 12px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background: rgba(0,0,0,.22);
+}
+.hardware-strip .pill { display: inline-block; }
+.diagnostics dd { margin: 4px 0 0; color: var(--text-main); font-weight: 600; overflow-wrap: anywhere; }
+.shortcuts { gap: 12px; line-height: 1.8; }
+.shortcuts kbd {
+  padding: 2px 5px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  color: var(--text-main);
+}

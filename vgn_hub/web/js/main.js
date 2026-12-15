@@ -11,6 +11,8 @@
   const { renderMacrosPage } = app;
   const { renderSystemPage } = app;
 
+  const pages = ["keys", "dpi", "performance", "macros", "rotation", "params", "system"];
+
   function navIcon(id) {
     const icons = {
       keys: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="2" width="12" height="20" rx="6"/><line x1="12" y1="6" x2="12" y2="10"/></svg>`,
@@ -64,7 +66,6 @@
 
     // Left Nav
     const navList = document.getElementById("nav-list");
-    const pages = ["keys", "dpi", "performance", "macros", "rotation", "params", "system"];
     navList.innerHTML = pages
       .map(
         (id) => `
@@ -138,6 +139,8 @@
     pill.className = "pill " + (connecting ? "pill-muted" : !connected ? "pill-err" :
       sleeping ? "pill-sleeping" : s.is_demo ? "pill-demo" : "pill-ok");
     pill.textContent = status;
+    const diagnostic = document.getElementById("sys-connection");
+    if (diagnostic) diagnostic.textContent = status;
     const battery = document.getElementById("battery-pill");
     battery.hidden = !connected;
     battery.textContent = connected ? `${s.battery}%` : "--";
@@ -189,12 +192,53 @@
     if (store.connected && store.state) {
       const s = store.state;
       profList.innerHTML = Array.from({ length: s.profile_count }, (_, i) => `
-        <button class="profile-btn ${s.profile === i ? "is-active" : ""}" data-profile="${i}">
-          <span>${t.profileItem} ${i + 1}</span>
-          ${s.profile === i ? `<span class="dot"></span>` : ""}
-        </button>`).join("");
+        <div class="profile-row">
+          <button class="profile-btn ${s.profile === i ? "is-active" : ""}" data-profile="${i}">
+            <span>${app.escHtml(store.config.profile_names?.[i] || `${t.profileItem} ${i + 1}`)}</span>
+            ${s.profile === i ? `<span class="dot"></span>` : ""}
+          </button>
+          <button class="profile-edit" aria-label="${t.lab.renameProfile} ${i + 1}">
+            <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M4 16 16 4l4 4L8 20H4zM13 7l4 4"/>
+            </svg>
+          </button>
+        </div>`).join("");
       profList.querySelectorAll("[data-profile]").forEach((b) => {
-        b.onclick = () => mutate("set_profile", { profile: Number(b.dataset.profile) });
+        const i = Number(b.dataset.profile);
+        b.onclick = () => mutate("set_profile", { profile: i });
+        const edit = b.nextElementSibling;
+        edit.onclick = ev => {
+          ev.stopPropagation();
+          const label = b.firstElementChild;
+          const input = document.createElement("input");
+          input.className = "text-input profile-input";
+          input.value = label.textContent;
+          input.setAttribute("aria-label", t.lab.renameProfile);
+          input.onclick = e => e.stopPropagation();
+          const finish = save => {
+            input.onblur = null;
+            input.remove();
+            if (!save) return;
+            const name = Array.from(input.value.trim()).slice(0, 24).join("").trimEnd() || `Profile ${i + 1}`;
+            if (name === label.textContent) return;
+            const profile_names = Array.from({ length: 4 }, (_, n) =>
+              store.config.profile_names?.[n] || `Profile ${n + 1}`);
+            profile_names[i] = name;
+            label.textContent = name;
+            app.setUiPrefs({ profile_names });
+          };
+          input.onblur = () => finish(true);
+          input.onkeydown = e => {
+            if (e.isComposing || !["Enter", "Escape"].includes(e.key)) return;
+            e.preventDefault();
+            e.stopPropagation();
+            finish(e.key === "Enter");
+            edit.focus();
+          };
+          b.parentElement.appendChild(input);
+          input.focus();
+          input.select();
+        };
       });
 
       telGrid.innerHTML = Object.keys(telemetryValues(s)).map(key => `
@@ -247,7 +291,7 @@
 
   async function setUiPrefs(prefs) {
     Object.assign(store.config, prefs);
-    renderAll();
+    if (!prefs.profile_names) renderAll();
     try {
       await rpc("set_ui_prefs", prefs);
     } catch (_) {}
@@ -326,7 +370,26 @@
   });
 
   document.addEventListener("keydown", (ev) => {
-    if (ev.key !== "Escape" || store.isRecording) return;
+    if (store.isRecording || ev.isComposing || ev.target.isContentEditable ||
+        ev.target.closest?.("input, textarea, select")) return;
+    const modal = document.getElementById("modal-backdrop");
+    if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "r") {
+      ev.preventDefault();
+      if (!ev.repeat) refreshDevice();
+      return;
+    }
+    if (store.connected && store.view === "editor" && modal.hidden && !store.addDeviceOpen &&
+        !ev.ctrlKey && !ev.metaKey && !ev.altKey && !ev.shiftKey && /^[1-7]$/.test(ev.key)) {
+      ev.preventDefault();
+      if (!ev.repeat) document.querySelector(`[data-page="${pages[Number(ev.key) - 1]}"]`).click();
+      return;
+    }
+    if (ev.key !== "Escape") return;
+    if (!modal.hidden) {
+      ev.preventDefault();
+      document.getElementById("modal-cancel").click();
+      return;
+    }
     let handled = false;
     if (store.wallpaperOpen) {
       store.wallpaperOpen = false;
@@ -342,18 +405,15 @@
     if (handled) ev.preventDefault();
   });
 
-  document.getElementById("btn-refresh").onclick = async () => {
-    if (!store.connected) {
-      await boot();
-      return;
-    }
+  async function refreshDevice() {
     try {
       const bundle = await rpc("refresh");
       applyBundle(bundle);
     } catch (err) {
       showToast(tr().errorPrefix + err.message, true);
     }
-  };
+  }
+  document.getElementById("btn-refresh").onclick = () => store.connected ? refreshDevice() : boot();
 
   document.getElementById("btn-theme").onclick = () => {
     setUiPrefs({ theme: store.config.theme === "glass" ? "solid" : "glass" });
