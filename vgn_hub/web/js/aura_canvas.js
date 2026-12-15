@@ -2,10 +2,20 @@
   "use strict";
   const app = window.VgnApp;
   const tau = Math.PI * 2;
+  // Official 180 × 104 Dragonfly, shared with the lobby SVG. Anchor at (90, 44).
+  const VGN_WING_POINTS = "180,0 120.1,27.9 116.4,32.4 100.2,38.4 95.4,34.5 96.5,40 110.1,56.8 109.9,51.2 114.6,60.6 130.3,61.2 145.6,67.9 112.4,43.9 132.6,45.3 151.5,27.6 136.1,30.5 156.8,22 164.8,11.8";
+  const wing = VGN_WING_POINTS.split(" ").map(point => {
+    const [x, y] = point.split(",").map(Number);
+    return [(x - 90) / 90, (y - 44) / 44];
+  });
+  const emitters = [0, 16, 15, 14, 13, 12, 10, 9, 8];
   const tiers = {
-    basic:   { span: .65, speed: .55, count: 28, shimmer: 1, colors: ["#38bdf8", "#67e8f9", "#e0faff", "#e0faff"] },
-    supreme: { span: .80, speed: 1, count: 42, shimmer: 1, colors: ["#ff1744", "#ff4d6d", "#fff0f4", "#fff0f4"] },
-    apex:    { span: .92, speed: 1.6, count: 56, shimmer: 2, colors: ["#ff1744", "#ff335c", "#ffffff", "#ffd6de"] },
+    basic:   { span: .68, speed: .55, count: 30, shimmer: 1, ghost: .06,
+      colors: ["#38bdf8", "#67e8f9", "#e0faff", "#e0faff", "#0ea5e9"] },
+    supreme: { span: .86, speed: 1, count: 48, shimmer: 1, ghost: .23,
+      colors: ["#ff0033", "#ff2e55", "#fff0f4", "#ffe4eb", "#ff0033"] },
+    apex:    { span: .96, speed: 1.6, count: 66, shimmer: 2, ghost: .42,
+      colors: ["#ff0033", "#ff335c", "#ffffff", "#ffd6de", "#ff0033"] },
   };
   for (const tier of Object.values(tiers)) {
     tier.rgb = tier.colors.flatMap(hex => hex.slice(1).match(/../g).map(c => parseInt(c, 16)));
@@ -39,16 +49,16 @@
     if (!ctx || !hero) return;
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
     const sparks = Array.from({ length: tiers.apex.count }, () => ({
-      offset: Math.random() * 2 - 1, seed: Math.random(), rate: .7 + Math.random(),
+      rise: .15 + Math.random() * .55, seed: Math.random(), rate: .7 + Math.random(),
     }));
     let width, height, dpr, frame = null, last = null;
-    let time = 0, shine = 0, burst = 1;
+    let time = 0, shine = .52, burst = 1;
     let x = 0, y = 0, aimX = 0, aimY = 0;
     const live = { ...target, rgb: [...target.rgb] };
 
     function draw(dt) {
       const blend = motion.matches ? 1 : 1 - Math.exp(-8 * dt);
-      for (const key of ["span", "speed", "count", "shimmer"]) {
+      for (const key of ["span", "speed", "count", "shimmer", "ghost"]) {
         live[key] += (target[key] - live[key]) * blend;
       }
       const colors = [];
@@ -58,20 +68,23 @@
           live.rgb[j] += (target.rgb[j] - live.rgb[j]) * blend;
           channels.push(Math.round(live.rgb[j]));
         }
-        colors.push("rgb(" + channels.join(",") + ")");
+        colors.push(channels.join(","));
       }
-      const [aura, metal, core, silver] = colors;
+      const [aura, metal, core, silver] = colors.map(rgb => "rgb(" + rgb + ")");
+      const tint = (index, alpha) => `rgba(${colors[index]},${alpha})`;
       time += dt * live.speed;
-      shine += dt * live.shimmer;
+      shine = (shine + dt * live.shimmer * .37) % 1;
       x += (aimX - x) * blend;
       y += (aimY - y) * blend;
       const w = width * live.span / 2;
-      const h = height * .41;
+      const h = Math.min(height * .39, w * 44 / 90);
       const power = live.speed;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, width, height);
       ctx.globalCompositeOperation = "lighter";
-      ctx.lineCap = "round";
+      ctx.lineCap = "butt";
+      ctx.lineJoin = "miter";
+      ctx.miterLimit = 6;
       ctx.translate(width / 2 + x, height / 2 + y);
 
       function stroke(color, size, alpha) {
@@ -80,50 +93,77 @@
         ctx.globalAlpha = alpha;
         ctx.stroke();
       }
-      function filament(strength) {
-        stroke(aura, 18, .045 * strength);
-        stroke(aura, 9, .1 * strength);
-        stroke(metal, 3, .34 * strength);
-        stroke(core, .9, .72 * strength);
+      function laser(strength) {
+        stroke(aura, 14, .10 * strength);
+        stroke(aura, 3.2, .72 * strength);
+        stroke(core, 1.2, .91 * strength);
       }
 
+      const radius = Math.min(height * .42, w * .65);
+      const glow = radius * 1.34;
+      const furnace = ctx.createRadialGradient(0, 0, 0, 0, 0, glow);
+      furnace.addColorStop(0, "#ffffff");
+      furnace.addColorStop(.09, tint(1, .82));
+      furnace.addColorStop(.42, tint(4, .54));
+      furnace.addColorStop(.72, tint(4, .19));
+      furnace.addColorStop(1, tint(4, 0));
+      ctx.globalAlpha = .32 + .38 * power + .05 * Math.sin(time * 3);
+      ctx.fillStyle = furnace;
+      ctx.fillRect(-glow, -glow, glow * 2, glow * 2);
+
+      // Build in CSS pixels so expanding silhouettes retain thin, even edges.
+      function silhouette(scale) {
+        ctx.beginPath();
+        for (const [u, v] of wing) ctx.lineTo(u * w * scale, v * h * scale);
+        ctx.closePath();
+      }
+      const pulse = Math.sin(time * 2.6);
       for (const side of [-1, 1]) {
         ctx.save();
+        ctx.translate(x * .6, y * .6);
         ctx.scale(side, 1);
-        for (const upper of [true, false]) {
-          const span = upper ? w : w * .85;
-          const lift = h * (upper ? -1 : .87) * (.93 + .04 * Math.sin(time * 2));
-          ctx.beginPath();
-          ctx.moveTo(0, 0);
-          ctx.bezierCurveTo(.26*span, .05*lift, .57*span, 1.15*lift, span, lift);
-          ctx.bezierCurveTo(.86*span, .45*lift, .51*span, .16*lift, 0, 0);
-          filament(.62 + .32 * power);
-
-          // Carry the specular band along the silk without changing its phase on upgrades.
-          const gleam = ctx.createLinearGradient(0, 0, span, 0);
-          const peak = .5 + .38 * Math.sin(shine * 2.4 + (upper ? 0 : 1.8));
-          gleam.addColorStop(0, aura);
-          gleam.addColorStop(peak - .11, metal);
-          gleam.addColorStop(peak, core);
-          gleam.addColorStop(peak + .11, metal);
-          gleam.addColorStop(1, aura);
-          for (let strand = 0; strand < 4; strand++) {
-            ctx.beginPath();
-            ctx.moveTo(0, 0);
-            for (let i = 1; i <= 56; i++) {
-              const u = i / 56;
-              const wave = Math.sin(9*u - time*2 + strand*.53);
-              const bow = Math.sin(Math.PI*u) * (.14*wave + .065*(strand-1.5));
-              ctx.lineTo(span*u, lift*(u*u + bow));
-            }
-            stroke(gleam, 4, .09 * power);
-            stroke(gleam, 1, .46 + .26 * power);
-          }
+        silhouette(1.12 + live.ghost * (.13 + .06 * pulse));
+        stroke(aura, 5, live.ghost * .24);
+        stroke(metal, 1.4, live.ghost * (1 + .32 * pulse));
+        if (burst < 1) {
+          silhouette(1 + .42 * (1 - (1 - burst) ** 3));
+          stroke(silver, 2, .66 * (1 - burst));
         }
         ctx.restore();
       }
 
-      const radius = Math.min(h, w * .65);
+      // Sweep beyond both ends before wrapping, including on a mid-pass tier change.
+      const peak = (shine * 1.65 - .27) * w;
+      const sweep = () => ctx.createLinearGradient(peak - w, w * .24, peak + w, -w * .24);
+      // Fade the trailing tint back to the leading tint before the next pass.
+      const reset = Math.max(0, (shine - .8) * 5);
+      const glint = sweep();
+      glint.addColorStop(.44, tint(0, .14 - .1 * reset));
+      glint.addColorStop(.5, "rgba(255,255,255,.28)");
+      glint.addColorStop(.56, tint(0, .04));
+      const vein = sweep();
+      vein.addColorStop(.39, tint(1, .52));
+      vein.addColorStop(.5, core);
+      vein.addColorStop(.61, tint(1, .52));
+      for (const side of [-1, 1]) {
+        ctx.save();
+        ctx.scale(side, 1);
+        silhouette(1);
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = glint;
+        ctx.fill();
+        laser(.67 + power * .22);
+
+        ctx.beginPath();
+        for (const tip of [0, 13, 10]) {
+          const [u, v] = wing[tip];
+          ctx.moveTo(0, 0);
+          ctx.lineTo(u * w, v * h);
+        }
+        stroke(vein, 1, .63 + .21 * power);
+        ctx.restore();
+      }
+
       for (let i = 0; i < 3; i++) {
         const u = (time*.32 + i/3) % 1;
         ctx.beginPath();
@@ -142,25 +182,29 @@
       ctx.beginPath();
       ctx.moveTo(-w*.72, 0);
       ctx.lineTo(w*.72, 0);
-      stroke(flare, 1.2, .42 + .17 * Math.sin(shine*4));
+      stroke(flare, 1.2, .42 + .17 * Math.sin(shine*tau));
       ctx.restore();
 
-      sparks.forEach(({ offset, seed, rate }, i) => {
+      sparks.forEach(({ rise, seed, rate }, i) => {
         if (i >= live.count) return;
-        const u = (seed + time*.16*rate) % 1;
-        const sx = offset*w + 6*Math.sin(time + i);
-        const sy = (1 - 2*u)*h;
+        const side = i % 2 ? -1 : 1;
+        const [u, v] = wing[emitters[Math.floor(i / 2) % emitters.length]];
+        const age = (seed + time * .83 * rate) % 1;
+        const distance = age * rate * 42;
+        const length = rate * power * 5;
+        const sx = side * (u * w + distance);
+        const sy = v * h - distance * rise;
         ctx.beginPath();
         ctx.moveTo(sx, sy);
-        ctx.lineTo(sx + offset*power, sy - rate*power*3);
-        stroke(i % 3 ? metal : core, rate, Math.sin(Math.PI*u)*Math.min(1, live.count-i));
+        ctx.lineTo(sx + side * length, sy - length * rise);
+        stroke(i % 3 ? metal : core, rate, Math.sin(Math.PI * age) * Math.min(1, live.count - i));
       });
 
       if (burst < 1) {
         const r = radius*.56 + (w-radius*.56)*(1-(1-burst)**3);
         ctx.beginPath();
         ctx.arc(0, 0, r, 0, tau);
-        filament(1-burst);
+        laser(1-burst);
         ctx.beginPath();
         for (let i = 0; i < 32; i++) {
           const angle = tau*i/32;
@@ -206,7 +250,7 @@
       restart();
     }
     function pointer(event) {
-      if (motion.matches) return;
+      if (motion.matches || !width || !height) return;
       const rect = hero.getBoundingClientRect();
       aimX = ((event.clientX-rect.left)/width - .5)*14;
       aimY = ((event.clientY-rect.top)/height - .5)*10;
@@ -239,5 +283,5 @@
     resize();
   }
 
-  Object.assign(app, { heroTier, mountHeroAura, syncHeroAura, unmountHeroAura });
+  Object.assign(app, { VGN_WING_POINTS, heroTier, mountHeroAura, syncHeroAura, unmountHeroAura });
 })();
