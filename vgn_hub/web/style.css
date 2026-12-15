@@ -77,8 +77,8 @@ body.theme-solid .bg-ambient {
 }
 
 /* No blur requested: skip the filter surface and the oversized bleed area it needed */
-body.wp-no-blur .bg-preset-layer,
-body.wp-no-blur .bg-custom-layer {
+body:is([data-blur="0"], .theme-solid) .bg-preset-layer,
+body:is([data-blur="0"], .theme-solid) .bg-custom-layer {
   inset: 0;
   filter: none;
 }
@@ -281,6 +281,14 @@ body.view-editor .brand:hover {
   line-height: 1.1;
   border: 1px solid var(--border-subtle);
   background: var(--bg-card);
+}
+
+.pill[hidden] { display: none; }
+
+.pill-sleeping {
+  border-color: rgba(147, 197, 253, 0.38);
+  color: #bfdbfe;
+  background: rgba(96, 165, 250, 0.12);
 }
 
 .pill-ok {
@@ -1510,7 +1518,7 @@ body.view-editor .workspace {
   border-radius: 22px;
   border: 1px solid rgba(255, 255, 255, 0.18);
   background: linear-gradient(168deg, rgba(255, 255, 255, 0.10) 0%, rgba(16, 12, 22, 0.62) 100%);
-  backdrop-filter: blur(24px) saturate(140%);
+  backdrop-filter: blur(12px);
   box-shadow:
     0 24px 56px rgba(0, 0, 0, 0.42),
     inset 0 1px 0 rgba(255, 255, 255, 0.22);
@@ -1628,7 +1636,6 @@ body.view-editor .workspace {
   height: 170px;
   border-radius: 50%;
   background: radial-gradient(circle, var(--finish-glow, rgba(255, 255, 255, 0.14)) 0%, transparent 70%);
-  filter: blur(12px);
   transition: background 0.25s ease, transform 0.25s ease;
   pointer-events: none;
 }
@@ -1669,7 +1676,6 @@ body.view-editor .workspace {
   color: #ffffff;
   background: rgba(15, 16, 24, 0.80);
   border: 1px solid rgba(255, 255, 255, 0.26);
-  backdrop-filter: blur(8px);
   opacity: 0;
   transform: translateY(4px);
   transition: opacity 0.18s ease, transform 0.18s ease;
@@ -1837,7 +1843,7 @@ body.view-editor .workspace {
   border-radius: 16px;
   border: 1px solid rgba(255, 255, 255, 0.20);
   background: rgba(18, 15, 26, 0.90);
-  backdrop-filter: blur(22px) saturate(140%);
+  backdrop-filter: blur(10px);
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.62);
   display: flex;
   flex-direction: column;
@@ -2112,4 +2118,11 @@ body.view-editor .workspace {
     height: 156px;
     margin: 6px 0;
   }
+}
+
+
+/* Avoid offscreen backdrop surfaces in crisp mode and while dragging. */
+body:is(.theme-solid, [data-blur="0"], :has(input[type="range"]:active, #rot-dial:active))
+  :is(.topbar, .modal-backdrop, .lobby-device-card, .wp-popover) {
+  backdrop-filter: none;
 }

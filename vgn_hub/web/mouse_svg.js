@@ -1,4 +1,14 @@
 window.VgnMouseSvg = {
+  patchLed(color) {
+    const off = color === "#000000";
+    document.querySelectorAll(".mouse-led").forEach(group => {
+      group.setAttribute("visibility", off ? "hidden" : "visible");
+      group.setAttribute("fill", color);
+    });
+    document.querySelector(".mouse-led-off")?.setAttribute("visibility", off ? "visible" : "hidden");
+    document.querySelectorAll("#dpiGlow stop").forEach(stop => stop.setAttribute("stop-color", color));
+  },
+
   renderTop({ ledColor = "#8ef6ff", activeSlot = null, interactive = false, compact = false } = {}) {
     if (compact) {
       return `<img class="mouse-svg-compact" src="assets/dragonfly3-top.png" alt="Dragonfly 3 Ultra" draggable="false"/>`;
@@ -23,13 +33,10 @@ window.VgnMouseSvg = {
               <feGaussianBlur stdDeviation="3.5"/>
             </filter>
           </defs>
-          ${
-            isLedOff
-              ? ""
-              : `<!-- Live DPI LED tint over the front indicator bar -->
-          <rect x="125" y="33" width="16" height="10" rx="5" fill="${ledColor}" opacity="0.65" filter="url(#ledBlur)"/>
-          <rect x="128" y="36" width="10" height="4" rx="2" fill="${ledColor}" opacity="0.72"/>`
-          }
+          <g class="mouse-led" fill="${ledColor}" visibility="${isLedOff ? "hidden" : "visible"}">
+            <rect x="125" y="33" width="16" height="10" rx="5" opacity="0.65" filter="url(#ledBlur)"/>
+            <rect x="128" y="36" width="10" height="4" rx="2" opacity="0.72"/>
+          </g>
 
           ${hot(0, 76, 120)}
           ${hot(2, 133, 102)}
@@ -56,15 +63,13 @@ window.VgnMouseSvg = {
               <stop offset="100%" stop-color="${ledColor}" stop-opacity="0"/>
             </radialGradient>
           </defs>
-          ${
-            isLedOff
-              ? `<!-- LED off indicator -->
-          <circle cx="44.5" cy="127.5" r="3.2" fill="rgba(255,255,255,0.12)" stroke="rgba(255,255,255,0.35)" stroke-width="0.8"/>`
-              : `<!-- Live DPI indicator LED over the physical bottom LED aperture -->
-          <circle cx="44.5" cy="127.5" r="11" fill="url(#dpiGlow)"/>
-          <circle cx="44.5" cy="127.5" r="3.2" fill="${ledColor}" opacity="0.95"/>
-          <circle cx="44.5" cy="127.5" r="1.4" fill="#ffffff" opacity="0.9"/>`
-          }
+          <circle class="mouse-led-off" visibility="${isLedOff ? "visible" : "hidden"}"
+                  cx="44.5" cy="127.5" r="3.2" fill="rgba(255,255,255,0.12)" stroke="rgba(255,255,255,0.35)" stroke-width="0.8"/>
+          <g class="mouse-led" fill="${ledColor}" visibility="${isLedOff ? "hidden" : "visible"}">
+            <circle cx="44.5" cy="127.5" r="11" fill="url(#dpiGlow)"/>
+            <circle cx="44.5" cy="127.5" r="3.2" opacity="0.95"/>
+            <circle cx="44.5" cy="127.5" r="1.4" fill="#ffffff" opacity="0.9"/>
+          </g>
         </svg>
       </div>
     `;
