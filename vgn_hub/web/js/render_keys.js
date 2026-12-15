@@ -11,12 +11,16 @@
       const dot = canvas.querySelector(`.mouse-hotspot[data-slot="${slot}"] .hotspot-dot`);
       const path = document.createElementNS(svg.namespaceURI, "path");
       path.dataset.connector = slot;
-      svg.append(path);
-      return { badge, dot, path };
+      const pulse = path.cloneNode();
+      pulse.classList.add("keybind-connector-pulse");
+      pulse.setAttribute("pathLength", "100");
+      pulse.setAttribute("stroke-dasharray", "18 82");
+      svg.append(path, pulse);
+      return { badge, dot, path, pulse };
     });
     const draw = () => {
       const bounds = canvas.getBoundingClientRect();
-      for (const { badge, dot, path } of pairs) {
+      for (const { badge, dot, path, pulse } of pairs) {
         const card = badge.getBoundingClientRect();
         const target = dot.getBoundingClientRect();
         const left = card.left < target.left;
@@ -24,7 +28,9 @@
         const y = card.top + card.height / 2 - bounds.top;
         const tx = target.left + target.width / 2 - bounds.left;
         const ty = target.top + target.height / 2 - bounds.top;
-        path.setAttribute("d", `M${x} ${y} H${x + (left ? 1 : -1) * Math.min(12, Math.abs(tx - x) / 2)} V${ty} H${tx}`);
+        const route = `M${x} ${y} H${x + (left ? 1 : -1) * Math.min(12, Math.abs(tx - x) / 2)} V${ty} H${tx}`;
+        path.setAttribute("d", route);
+        pulse.setAttribute("d", route);
       }
     };
     draw();
@@ -42,12 +48,26 @@
     hero.onmousedown = ev => {
       if (ev.target.closest("button, .callout-badge")) return;
       const slot = [0, 2, 1, 4, 3][ev.button];
-      if (slot === undefined) return;
+      if (slot !== undefined) pulseSlot(slot);
+    };
+    return pulseSlot;
+
+    function pulseSlot(slot) {
       const nodes = hero.querySelectorAll(`[data-slot="${slot}"]`);
       nodes.forEach(node => node.classList.add("is-pulsed"));
       clearTimeout(timers.get(slot));
-      timers.set(slot, setTimeout(() => nodes.forEach(node => node.classList.remove("is-pulsed")), 320));
-    };
+      const hotspot = hero.querySelector(`.mouse-hotspot[data-slot="${slot}"]`);
+      if (hotspot.classList.contains("is-rippling")) {
+        hotspot.classList.remove("is-rippling");
+        hotspot.getBoundingClientRect(); // Restart the burst on rapid presses.
+      }
+      hotspot.classList.add("is-rippling");
+      timers.set(slot, setTimeout(() => {
+        nodes.forEach(node => node.classList.remove("is-pulsed"));
+        hotspot.classList.remove("is-rippling");
+        timers.delete(slot);
+      }, 420));
+    }
   }
 
   function paletteHtml(activeBtn, t, lang) {
@@ -133,6 +153,12 @@
     stage.innerHTML = `
       <section class="keybind-hero">
         <div class="keybind-canvas">
+          <svg class="keybind-stage-ring" aria-hidden="true" viewBox="-140 -140 280 280" fill="none" stroke="currentColor">
+            <circle r="126" opacity=".24"/>
+            <circle r="120" pathLength="360" stroke-dasharray="0.6 4.4" stroke-width="5" opacity=".42"/>
+            <circle r="107" pathLength="360" stroke-dasharray="24 66" transform="rotate(-12)" stroke-width="2"/>
+            <path d="M-140 0h280 M0 -140v280" stroke-dasharray="4 4" opacity=".35"/>
+          </svg>
           ${window.VgnMouseSvg.renderTop({
             ledColor: activeLedColor(),
             activeSlot: store.selectedSlot,
@@ -182,7 +208,21 @@
     };
 
     connectButtons(stage.querySelector(".keybind-canvas"));
-    flashButtons(stage.querySelector(".keybind-hero"));
+    const hero = stage.querySelector(".keybind-hero");
+    const pulseSlot = flashButtons(hero);
+
+    function assignBinding(binding) {
+      const slot = store.selectedSlot;
+      return mutate("set_button_binding", { slot, ...binding }, false, () => {
+        if (!hero.isConnected) return;
+        const button = store.state.buttons[slot];
+        hero.querySelector(`.callout-slot-${slot} .callout-val`).textContent =
+          lang === "vi" ? button.action_label_vi : button.action_label_en;
+        refreshPalette();
+        pulseSlot(slot);
+      });
+    }
+
     function refreshPalette() {
       const current = store.state.buttons[store.selectedSlot] || store.state.buttons[0];
       stage.querySelectorAll("[data-slot], [data-connector]").forEach(node => {
@@ -204,8 +244,7 @@
     function bindPalette() {
       stage.querySelectorAll("[data-act]").forEach((el) => {
         el.onclick = () =>
-          mutate("set_button_binding", {
-            slot: store.selectedSlot,
+          assignBinding({
             action_id: el.getAttribute("data-act"),
           });
       });
@@ -223,7 +262,7 @@
           }
         };
         document.getElementById("combo-apply").onclick = () =>
-          mutate("set_button_binding", { slot: store.selectedSlot, keys: store.comboKeys });
+          assignBinding({ keys: store.comboKeys });
         document.getElementById("combo-clear").onclick = () => {
           store.comboKeys = [];
           refreshPalette();
@@ -237,8 +276,7 @@
           store.macroLoop = Number(ev.target.value);
         };
         document.getElementById("bind-macro-apply").onclick = () =>
-          mutate("set_button_binding", {
-            slot: store.selectedSlot,
+          assignBinding({
             macro_id: store.selectedMacroForBind,
             macro_loop: store.macroLoop,
           });

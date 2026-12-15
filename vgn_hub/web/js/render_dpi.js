@@ -34,6 +34,11 @@
     dpiReqSeq++;
   }
 
+  function tintArena(color) {
+    document.querySelector(".dpi-optical-arena").style.setProperty("--dpi-led",
+      color && color !== "#000000" ? color : "var(--accent-strong)");
+  }
+
   function syncDpiVisuals() {
     app.patchTelemetry();
     if (store.view !== "editor" || store.page !== "dpi") return;
@@ -55,6 +60,7 @@
     document.getElementById("dpi-reset-colors").classList.toggle("is-highlight",
       s.dpi_stages.every(st => !st.color || st.color === "#000000"));
     const active = s.dpi_stages[s.active_dpi];
+    tintArena(active.color);
     const split = store.xySplit || active.x !== active.y;
     document.getElementById("dpi-title").textContent = `${t.settingsTitle} (DPI ${s.active_dpi + 1})`;
     document.getElementById("xy-toggle").checked = split;
@@ -64,6 +70,7 @@
       document.getElementById(`dpi-${axis}-num`).value = active[axis];
       const slider = document.getElementById(`dpi-${axis}-slider`);
       slider.value = dpiToPos(active[axis], s.dpi_min, s.dpi_max);
+      slider.style.setProperty("--slider-pct", `${slider.value / 10}%`);
       slider.setAttribute("aria-valuetext", `${active[axis]} DPI`);
     }
     document.querySelectorAll("[data-swatch]").forEach(btn => {
@@ -142,7 +149,30 @@
     };
 
     stage.innerHTML = `
-      <section class="dpi-hero">
+      <section class="dpi-hero dpi-optical-arena">
+        <svg class="dpi-scan-svg" aria-hidden="true" viewBox="-300 -150 600 300" fill="none" stroke="currentColor">
+          <defs>
+            <pattern id="dpi-grid" width="24" height="24" patternUnits="userSpaceOnUse">
+              <path d="M0 24V0H24"/>
+            </pattern>
+            <linearGradient id="dpi-laser" gradientUnits="userSpaceOnUse" x1="-280" x2="280">
+              <stop stop-color="currentColor" stop-opacity="0"/>
+              <stop offset=".32" stop-color="currentColor"/>
+              <stop offset=".68" stop-color="currentColor"/>
+              <stop offset="1" stop-color="currentColor" stop-opacity="0"/>
+            </linearGradient>
+          </defs>
+          <rect x="-288" y="-120" width="576" height="240" fill="url(#dpi-grid)" stroke="none" opacity=".22"/>
+          <circle r="132" opacity=".24"/>
+          <circle r="120" pathLength="360" stroke-dasharray="32 13" opacity=".6"/>
+          <circle r="94" stroke-dasharray="2 5" opacity=".5"/>
+          <path d="M-264 0H264 M0 -144V144" opacity=".34"/>
+          <path d="M-192 -6v12m24 -9v6m24 -6v6m24 -9v12 M192 -6v12m-24 -9v6m-24 -6v6m-24 -9v12"/>
+          <g class="dpi-scan-beam" stroke="url(#dpi-laser)">
+            <path d="M-280 0H280" stroke-width="6" opacity=".14"/>
+            <path d="M-280 0H280" stroke-width="1.5"/>
+          </g>
+        </svg>
         ${window.VgnMouseSvg.renderBottom({ ledColor: active.color })}
       </section>
 
@@ -193,6 +223,7 @@
       </section>
     `;
 
+    syncDpiVisuals();
     stage.querySelectorAll("[data-dpi-row]").forEach((row) => {
       row.onclick = (ev) => {
         if (ev.target.closest(".color-input-wrap")) return;
@@ -214,6 +245,10 @@
     stage.querySelectorAll("[data-dpi-color]").forEach((inp) => {
       inp.onclick = (ev) => ev.stopPropagation();
       inp.oninput = () => {
+        if (Number(inp.dataset.dpiColor) === store.state.active_dpi) {
+          tintArena(inp.value);
+          window.VgnMouseSvg.patchLed(inp.value);
+        }
         const wrap = inp.closest(".color-input-wrap");
         if (wrap) {
           wrap.style.background = inp.value;
@@ -256,7 +291,6 @@
       ];
       store.state.dpi_stages = next;
       renderDpiPage();
-      app.patchTelemetry();
       runDpiMutation("set_dpi_stages", { stages: next, active_dpi: store.state.active_dpi });
     };
 
@@ -267,7 +301,6 @@
       store.state.dpi_stages = next;
       store.state.active_dpi = nextActive;
       renderDpiPage();
-      app.patchTelemetry();
       runDpiMutation("set_dpi_stages", { stages: next, active_dpi: nextActive });
     };
 

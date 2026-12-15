@@ -17,6 +17,7 @@ window.VgnMouseSvg = {
     const hot = (slot, cx, cy) =>
       interactive
         ? `<g class="mouse-hotspot ${activeSlot === slot ? "is-active" : ""}" data-slot="${slot}">
+             <circle class="hotspot-ripple" cx="${cx}" cy="${cy}" r="18" aria-hidden="true"/>
              <circle class="hotspot-ring" cx="${cx}" cy="${cy}" r="18"/>
              <circle class="hotspot-dot" cx="${cx}" cy="${cy}" r="6.5"/>
            </g>`

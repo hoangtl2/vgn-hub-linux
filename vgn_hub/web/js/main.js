@@ -13,6 +13,12 @@
 
   const pages = ["keys", "dpi", "performance", "macros", "rotation", "params", "system"];
 
+  function syncStageMotion() {
+    document.getElementById("main-stage").classList.toggle("is-paused", document.hidden);
+  }
+  document.addEventListener("visibilitychange", syncStageMotion);
+  syncStageMotion();
+
   function navIcon(id) {
     const icons = {
       keys: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="2" width="12" height="20" rx="6"/><line x1="12" y1="6" x2="12" y2="10"/></svg>`,

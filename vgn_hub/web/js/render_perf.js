@@ -382,7 +382,24 @@
     let angle = s.sensor_rotation;
 
     stage.innerHTML = `
-      <section class="dpi-hero">
+      <section class="dpi-hero rotation-hero">
+        <svg class="rot-gyro-svg" aria-hidden="true" viewBox="0 0 400 320" fill="none" stroke="currentColor">
+          <circle cx="200" cy="160" r="138" opacity=".38"/>
+          <circle cx="200" cy="160" r="119" stroke-dasharray="3 6" opacity=".32"/>
+          ${Array.from({ length: 72 }, (_, i) =>
+            `<path transform="rotate(${i * 5} 200 160)" d="M200 22v${i % 9 ? 5 : 14}" opacity="${i % 9 ? .4 : 1}"/>`
+          ).join("")}
+          <g fill="currentColor" stroke="none" text-anchor="middle" font-size="12">
+            <text x="200" y="15">0°</text>
+            <text x="88" y="53">−45°</text><text x="312" y="53">+45°</text>
+            <text x="38" y="164">−90°</text><text x="362" y="164">+90°</text>
+          </g>
+          <g id="rot-hero-axis">
+            <path d="M64 160H336 M200 24V296" stroke-width="1.6"/>
+            <path d="M194 34l6 -10 6 10 M326 154l10 6 -10 6" stroke-width="2"/>
+            <circle cx="64" cy="160" r="3"/><circle cx="200" cy="296" r="3"/>
+          </g>
+        </svg>
         ${window.VgnMouseSvg.renderTop({ ledColor: activeLedColor(), compact: false })}
       </section>
 
@@ -438,6 +455,7 @@
       </section>
     `;
 
+    const heroAxis = document.getElementById("rot-hero-axis");
     const updatePreview = (deg, animate = false) => {
       angle = Math.max(-90, Math.min(90, Math.round(deg)));
       const needleGroup = document.getElementById("rot-needle-group");
@@ -446,6 +464,8 @@
       const rimEl = document.getElementById("rot-active-rim");
       const wireGroup = document.getElementById("wire-mouse-group");
 
+      heroAxis.classList.toggle("is-smooth", animate);
+      heroAxis.style.transform = `rotate(${angle}deg)`;
       if (needleGroup) {
         needleGroup.classList.toggle("is-smooth", animate);
         needleGroup.setAttribute("transform", `rotate(${angle * 1.5} 148 144)`);
@@ -458,6 +478,8 @@
         wireGroup.setAttribute("transform", `rotate(${angle} 105 125)`);
       }
     };
+
+    updatePreview(angle);
 
     const commitRotation = (targetDeg) => {
       if (rotCommitTimer) {
