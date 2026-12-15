@@ -12,11 +12,17 @@
   }
 
   function patchReadouts(stage, s) {
+    const extreme = s.latency_mode === 1;
+    const toggle = stage.querySelector("#btn-apex-latency");
+    if (toggle) {
+      toggle.textContent = extreme ? tr().perf.extremeOn : tr().perf.extremeOff;
+      toggle.setAttribute("aria-pressed", String(extreme));
+    }
     const values = {
       sensor: s.sensor || "—",
       polling: `${s.polling_hz} Hz`,
       interval: formatIntervalMs(s.polling_hz),
-      latency: s.latency_mode === 1 ? "EXTREME" : "STABLE",
+      latency: !extreme ? "STABLE" : s.fps_mode === 1 ? "ULTRA-LOW" : "EXTREME",
     };
     stage.querySelectorAll("[data-readout]").forEach(node => {
       const key = node.dataset.readout;
@@ -94,6 +100,7 @@
           <dt>POLLING</dt><dd data-readout="polling"></dd>
           <dt>INTERVAL</dt><dd data-readout="interval"></dd>
           <dt>LATENCY</dt><dd data-readout="latency"></dd>
+          <dd><button type="button" id="btn-apex-latency" aria-label="${t.params.extremeMode}"></button></dd>
         </dl>
         ${window.VgnMouseSvg.renderTop({ ledColor: activeLedColor(), compact: false })}
       </section>
@@ -147,6 +154,9 @@
     `;
 
     patchReadouts(stage, s);
+    document.getElementById("btn-apex-latency").onclick = () => {
+      setParameter("set_latency_mode", { mode: store.state.latency_mode === 1 ? 0 : 1 });
+    };
     stage.querySelectorAll("[data-hz]").forEach((b) => {
       b.onclick = () => setParameter("set_polling_rate", { hz: Number(b.dataset.hz) });
     });
@@ -323,7 +333,7 @@
         </section>
 
         <section class="card">
-          <div class="card-title">${t.params.latencyTitle}</div>
+          <div class="card-title">${t.params.latencyTitle} <span class="apex-badge">${t.params.apexSynergy}</span></div>
           <div class="card-sub">${t.params.latencyDesc}</div>
           <div class="pill-choices">
             <button class="choice-btn ${s.latency_mode === 0 ? "is-active" : ""}" data-lat="0">${t.params.stableMode}</button>

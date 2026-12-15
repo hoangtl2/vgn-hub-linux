@@ -87,23 +87,37 @@
   }
 
   // null outside a confirmed editor session so entering or reconnecting never ignites.
-  let supremeActive = null;
-  let ignitionTimer;
+  let previousSupreme = null;
+  let previousApex = null;
+  const ignitionTimers = new Map();
+
+  function syncIgnition(name, active, previous) {
+    if (active === previous) return;
+    clearTimeout(ignitionTimers.get(name));
+    if (active && previous === false) {
+      document.body.classList.add(name);
+      ignitionTimers.set(name, setTimeout(() => document.body.classList.remove(name), 600));
+    } else {
+      document.body.classList.remove(name);
+    }
+  }
+
   function syncSupremeMode() {
     const mode = store.connected && store.view === "editor" ? store.state?.fps_mode : null;
-    const active = mode === 1;
-    if (active && supremeActive === false) {
-      clearTimeout(ignitionTimer);
-      document.body.classList.add("mode-supreme-igniting");
-      ignitionTimer = setTimeout(() => document.body.classList.remove("mode-supreme-igniting"), 600);
-    } else if (!active && supremeActive) {
-      clearTimeout(ignitionTimer);
-      document.body.classList.remove("mode-supreme-igniting");
-    }
-    supremeActive = mode === 0 || active ? active : null;
-    document.body.classList.toggle("mode-supreme", active);
+    const confirmed = mode === 0 || mode === 1;
+    const supremeActive = mode === 1;
+    const apexActive = supremeActive && store.state?.latency_mode === 1;
+    syncIgnition("mode-supreme-igniting", supremeActive, previousSupreme);
+    syncIgnition("mode-apex-igniting", apexActive, previousApex);
+    previousSupreme = confirmed ? supremeActive : null;
+    previousApex = confirmed ? apexActive : null;
+    document.body.classList.toggle("mode-supreme", supremeActive);
+    document.body.classList.toggle("mode-apex", apexActive);
     const pill = document.getElementById("pill-supreme");
-    if (pill.hidden === active) pill.hidden = !active;
+    if (pill.hidden === supremeActive) pill.hidden = !supremeActive;
+    const label = document.getElementById("pill-supreme-label");
+    const text = apexActive ? "APEX · 20K + EXTREME" : "20K · LIVE";
+    if (label.textContent !== text) label.textContent = text;
   }
 
   function patchConnection() {

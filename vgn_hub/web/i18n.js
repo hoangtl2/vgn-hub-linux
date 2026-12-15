@@ -76,6 +76,8 @@ window.VGN_I18N = {
       pollingHigh: "Gaming & Esports",
       samplingTitle: "Sensor Sampling Rate (Tần số quét cảm biến)",
       samplingDesc: "Điều chỉnh tốc độ khung hình quét bề mặt của cảm biến quang học.",
+      extremeOn: "EXTREME: BẬT",
+      extremeOff: "EXTREME: TẮT",
       basicBadge: "ECO · TIẾT KIỆM PIN",
       basicTitle: "Basic Mode",
       basicDesc: "Cảm biến chạy ở chế độ tiết kiệm điện, phù hợp làm việc hằng ngày và pin trâu.",
@@ -111,6 +113,7 @@ window.VGN_I18N = {
     params: {
       lodTitle: "LOD Lift-Off Distance",
       lodDesc: "Khoảng cách nhấc chuột tối đa mà cảm biến vẫn còn nhận bề mặt.",
+      apexSynergy: "KẾT HỢP APEX",
       latencyTitle: "Latency Mode (Độ trễ nút)",
       latencyDesc: "Extreme Mode giảm tối đa độ trễ click cho thi đấu.",
       stableMode: "Stable Mode",
@@ -290,6 +293,8 @@ window.VGN_I18N = {
       pollingHigh: "Gaming & Esports",
       samplingTitle: "Sensor Sampling Rate",
       samplingDesc: "Controls how frequently the optical sensor scans surface frames.",
+      extremeOn: "EXTREME: ON",
+      extremeOff: "EXTREME: OFF",
       basicBadge: "ECO · BALANCED",
       basicTitle: "Basic Mode",
       basicDesc: "Runs the sensor in power-saving state for longer battery life during daily work.",
@@ -325,6 +330,7 @@ window.VGN_I18N = {
     params: {
       lodTitle: "LOD Lift-Off Distance",
       lodDesc: "Maximum lift height between mouse skates and pad where tracking remains active.",
+      apexSynergy: "APEX SYNERGY",
       latencyTitle: "Latency Mode",
       latencyDesc: "Extreme Mode minimizes click processing delay for competitive gaming.",
       stableMode: "Stable Mode",
