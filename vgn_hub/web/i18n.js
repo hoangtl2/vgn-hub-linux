@@ -1,5 +1,17 @@
 window.VGN_I18N = {
   vi: {
+    loadouts: {
+      title: "Loadout 1-click", esports: "Thi đấu Max", daily: "Hằng ngày Pro", eco: "Tiết kiệm 2.4GHz",
+      basic: "Cơ bản", extreme: "Cực nhanh", sync: "Đồng bộ",
+    },
+    cmd: {
+      title: "Bảng lệnh", search: "Tìm lệnh, hồ sơ hoặc cài đặt…", empty: "Không tìm thấy lệnh",
+      sensor: "Cảm biến & Polling", dpi: "DPI nhanh", nav: "Điều hướng & công cụ",
+      extreme: "Độ trễ cực thấp", stable: "Độ trễ ổn định", active: "ĐANG DÙNG",
+      backup: "Xuất bản sao lưu", theme: "Đổi giao diện Glass / Solid",
+      language: "Đổi ngôn ngữ VI / EN", wallpaper: "Mở trình chỉnh hình nền",
+      navigate: "Di chuyển", run: "Chạy",
+    },
     lab: {
       renameProfile: "Đổi tên hồ sơ",
       resetTest: "Đặt lại",
@@ -252,6 +264,18 @@ window.VGN_I18N = {
     errorPrefix: "Lỗi: ",
   },
   en: {
+    loadouts: {
+      title: "1-click loadouts", esports: "Esports Max", daily: "Daily Pro", eco: "Eco 2.4GHz",
+      basic: "Basic", extreme: "Extreme", sync: "Motion Sync",
+    },
+    cmd: {
+      title: "Command palette", search: "Search commands, profiles or settings…", empty: "No matching commands",
+      sensor: "Sensor & Polling", dpi: "Quick DPI", nav: "Navigation & Tools",
+      extreme: "Extreme Latency", stable: "Stable Latency", active: "ACTIVE",
+      backup: "Export Backup", theme: "Toggle Glass / Solid",
+      language: "Toggle VI / EN", wallpaper: "Open Wallpaper Studio",
+      navigate: "Navigate", run: "Run",
+    },
     lab: {
       renameProfile: "Rename profile",
       resetTest: "Reset",

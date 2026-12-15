@@ -5,6 +5,15 @@
   const { rpc, mutate } = app;
   const { renderWallpaperPopover } = app;
 
+  async function exportBackup() {
+    try {
+      const res = await rpc("export_backup_dialog");
+      if (res && !res.cancelled) showToast(res.path);
+    } catch (err) {
+      showToast(tr().errorPrefix + err.message, true);
+    }
+  }
+
   function hardwareStatus() {
     if (!store.connected || !store.state) return "offline";
     if (store.connection === "connecting") return "connecting";
@@ -104,14 +113,7 @@
       </div>
     `;
 
-    document.getElementById("sys-export").onclick = async () => {
-      try {
-        const res = await rpc("export_backup_dialog");
-        if (res && !res.cancelled) showToast(res.path);
-      } catch (err) {
-        showToast(tr().errorPrefix + err.message, true);
-      }
-    };
+    document.getElementById("sys-export").onclick = exportBackup;
 
     document.getElementById("sys-import").onclick = async () => {
       try {
@@ -160,5 +162,5 @@
     };
   }
 
-  Object.assign(app, { renderSystemPage, patchDiagnostics });
+  Object.assign(app, { exportBackup, renderSystemPage, patchDiagnostics });
 })();

@@ -100,12 +100,12 @@
     const values = {
       scan: s.fps_mode === 1 ? "≥20K FPS" : "ECO SMART",
       sensor: s.sensor || "—",
-      polling: `${s.polling_hz} Hz`,
       interval: formatIntervalMs(s.polling_hz),
       latency: !extreme ? "STABLE" : s.fps_mode === 1 ? "ULTRA-LOW" : "EXTREME",
     };
     stage.querySelectorAll("[data-readout]").forEach(node => {
       const key = node.dataset.readout;
+      if (key === "polling") return app.animateNumber(node, s.polling_hz, n => `${n} Hz`);
       if (node.textContent !== values[key]) node.textContent = values[key];
       if (key === "interval") node.classList.toggle("is-redline", s.polling_hz >= 4000);
     });
@@ -682,5 +682,5 @@
     document.getElementById("sw-ripple").onchange = (ev) => setParameter("set_ripple_control", { enabled: ev.target.checked });
   }
 
-  Object.assign(app, { renderPerformancePage, renderParamsPage, renderRotationPage });
+  Object.assign(app, { patchPerformance, renderPerformancePage, renderParamsPage, renderRotationPage });
 })();

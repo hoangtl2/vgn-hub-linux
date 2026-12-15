@@ -56,6 +56,12 @@
       </div>
 
       <div class="topbar-actions">
+        <button id="btn-cmd-palette" class="seg-btn" aria-haspopup="dialog" aria-controls="cmd-dialog" aria-keyshortcuts="Control+k Meta+k">
+          <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>
+          </svg>
+          <kbd>Ctrl+K</kbd>
+        </button>
         <div id="conn-pill" class="pill pill-muted">...</div>
         <span id="pill-supreme" class="pill pill-supreme" hidden>
           <svg class="pill-icon-basic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
@@ -131,6 +137,9 @@
         <div class="right-title" data-i18n="profileHeader">Profile</div>
         <div class="profile-list" id="profile-list"></div>
 
+        <div class="right-section-label" data-i18n="loadouts.title">LOADOUT 1-CLICK</div>
+        <div id="loadout-list" class="loadout-list"></div>
+
         <div class="telemetry-card">
           <div class="telemetry-title" data-i18n="telemetryHeader">Thông số nhanh</div>
           <div class="telemetry-grid" id="telemetry-grid"></div>
@@ -145,6 +154,15 @@
   <!-- Add Device Scanner Modal -->
   <div id="add-device-backdrop" class="modal-backdrop" hidden>
     <div class="modal-card add-device-card" id="add-device-card"></div>
+  </div>
+
+  <div id="cmd-backdrop" hidden>
+    <section id="cmd-dialog" role="dialog" aria-modal="true">
+      <input id="cmd-input" role="combobox" aria-expanded="true" aria-controls="cmd-list"
+             aria-autocomplete="list" autocomplete="off" spellcheck="false" />
+      <div id="cmd-list" role="listbox"></div>
+      <footer id="cmd-footer"></footer>
+    </section>
   </div>
 
   <!-- Toast & Confirmation Modal -->
@@ -172,6 +190,7 @@
   <script defer src="js/render_perf.js"></script>
   <script defer src="js/render_macro.js"></script>
   <script defer src="js/render_system.js"></script>
+  <script defer src="js/command_palette.js"></script>
   <script defer src="js/main.js"></script>
 </body>
 </html>

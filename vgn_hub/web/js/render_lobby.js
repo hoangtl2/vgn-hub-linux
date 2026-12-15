@@ -45,6 +45,19 @@
   }
   document.addEventListener("visibilitychange", syncCrestMotion);
 
+  function lobbyTier(s) {
+    return { basic: "ECO", supreme: "20K", apex: "APEX" }[app.heroTier(s)];
+  }
+
+  function patchLobbyTier() {
+    const card = document.getElementById("lobby-device-card");
+    const strip = card?.querySelector(".lobby-spec-strip");
+    if (!strip) return;
+    const tier = lobbyTier(store.state);
+    card.dataset.tier = strip.dataset.tier = tier;
+    strip.querySelector("strong").textContent = tier;
+  }
+
   function renderLobby() {
     syncCrestMotion();
     const t = tr();
@@ -61,7 +74,7 @@
     let cardHtml = "";
     if (store.connected && store.state) {
       const s = store.state;
-      const tier = { basic: "ECO", supreme: "20K", apex: "APEX" }[app.heroTier(s)];
+      const tier = lobbyTier(s);
       const connLabel = s.is_demo
         ? t.lobby.demoConn
         : s.is_wireless
@@ -87,7 +100,7 @@
           </div>
 
           <div class="lobby-spec lobby-spec-strip" data-tier="${tier}">
-            <span>${escHtml(s.sensor)}<br><span data-telemetry="activeDpi">${s.dpi_stages[s.active_dpi]?.x ?? 0}</span> DPI · ${s.polling_hz} Hz</span>
+            <span>${escHtml(s.sensor)}<br><span data-telemetry="activeDpi">${s.dpi_stages[s.active_dpi]?.x ?? 0}</span> DPI · <span data-telemetry="polling">${s.polling_hz} Hz</span></span>
             <strong>${tier}</strong>
           </div>
           <div class="lobby-card-status">
@@ -206,5 +219,5 @@
     };
   }
 
-  Object.assign(app, { renderLobby, renderDisconnected });
+  Object.assign(app, { patchLobbyTier, renderLobby, renderDisconnected });
 })();

@@ -105,6 +105,12 @@
     }
   }
 
+  function setQuickDpi(value) {
+    const stage = store.state.active_dpi;
+    store.xySplit = false;
+    return runDpiMutation("set_dpi_stage", { stage, x: value, y: value }, true);
+  }
+
   function renderDpiPage() {
     const t = tr();
     const s = store.state;
@@ -366,5 +372,5 @@
     });
   }
 
-  Object.assign(app, { renderDpiPage, syncDpiVisuals, cancelDpiSelection });
+  Object.assign(app, { setQuickDpi, renderDpiPage, syncDpiVisuals, cancelDpiSelection });
 })();

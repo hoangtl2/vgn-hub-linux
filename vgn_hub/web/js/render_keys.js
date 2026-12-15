@@ -252,6 +252,7 @@
       const comboCap = document.getElementById("combo-capture");
       if (comboCap) {
         comboCap.onkeydown = (ev) => {
+          if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "k") return;
           ev.preventDefault();
           const hid = CODE_TO_HID[ev.code];
           if (!hid) return;
