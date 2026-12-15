@@ -5,11 +5,47 @@
   const { mutate } = app;
 
   let rotCommitTimer = null;
+  function formatIntervalMs(hz) {
+    if (!(hz > 0)) return "—";
+    const ms = 1000 / hz;
+    return `${Number.isInteger(ms) ? ms.toFixed(1) : Number(ms.toFixed(3))} ms`;
+  }
+
+  function patchReadouts(stage, s) {
+    const values = {
+      sensor: s.sensor || "—",
+      polling: `${s.polling_hz} Hz`,
+      interval: formatIntervalMs(s.polling_hz),
+      latency: s.latency_mode === 1 ? "EXTREME" : "STABLE",
+    };
+    stage.querySelectorAll("[data-readout]").forEach(node => {
+      const key = node.dataset.readout;
+      if (node.textContent !== values[key]) node.textContent = values[key];
+      if (key === "interval") node.classList.toggle("is-redline", s.polling_hz >= 4000);
+    });
+  }
+
+  function renderReticle() {
+    const ticks = Array.from({ length: 24 }, (_, i) =>
+      `<path transform="rotate(${i * 15} 150 150)" d="M150 9v${i % 6 ? 6 : 12}"/>`
+    ).join("");
+    return `
+      <svg class="perf-reticle" aria-hidden="true" viewBox="0 0 300 300" fill="none" stroke="currentColor">
+        <g class="reticle-outer">
+          <circle cx="150" cy="150" r="141" opacity=".45"/>
+          ${ticks}
+        </g>
+        <circle class="reticle-inner" cx="150" cy="150" r="117" stroke-dasharray="18 6 2 6" opacity=".7"/>
+        <path d="M19 25h12m-6-6v12 M269 25h12m-6-6v12 M19 275h12m-6-6v12 M269 275h12m-6-6v12"/>
+      </svg>`;
+  }
+
   function patchPerformance() {
     const s = store.state;
     app.patchTelemetry();
     if (!s) return;
     const stage = document.getElementById("main-stage");
+    patchReadouts(stage, s);
     const choices = {
       hz: s.polling_hz, fps: s.fps_mode, lod: s.lod_code,
       lat: s.latency_mode, deb: s.debounce_ms, sleep: s.sleep_seconds,
@@ -49,6 +85,16 @@
 
     stage.innerHTML = `
       <section class="dpi-hero perf-hero" lang="${store.config.lang}" data-rates="${rates.join(",")}">
+        ${renderReticle()}
+        <dl class="perf-wing wing-left">
+          <dt>SENSOR</dt><dd data-readout="sensor"></dd>
+          <dt>SCAN</dt><dd>≥20K FPS</dd>
+        </dl>
+        <dl class="perf-wing wing-right">
+          <dt>POLLING</dt><dd data-readout="polling"></dd>
+          <dt>INTERVAL</dt><dd data-readout="interval"></dd>
+          <dt>LATENCY</dt><dd data-readout="latency"></dd>
+        </dl>
         ${window.VgnMouseSvg.renderTop({ ledColor: activeLedColor(), compact: false })}
       </section>
 
@@ -71,6 +117,7 @@
               <span>${t.perf.pollingLow}</span>
               <span>${t.perf.pollingHigh}</span>
             </div>
+            <div class="frame-interval">${t.perf.frameInterval} <strong data-readout="interval"></strong></div>
           </section>
 
           <section class="card">
@@ -78,12 +125,18 @@
             <div class="card-sub">${t.perf.samplingDesc}</div>
             <div class="sampling-cards">
               <button class="mode-card mode-card-basic ${s.fps_mode === 0 ? "is-active" : ""}" data-fps="0" aria-pressed="${s.fps_mode === 0}">
-                <span class="mode-badge">${t.perf.basicBadge}</span>
+                <span class="mode-badge">
+                  <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M20 3C17 6 5 3 5 13a7 7 0 0 0 12 5c4-4 3-11 3-15ZM3 22l12-12"/></svg>
+                  ${t.perf.basicBadge}
+                </span>
                 <div class="mode-card-title">${t.perf.basicTitle}</div>
                 <div class="mode-card-desc">${t.perf.basicDesc}</div>
               </button>
               <button class="mode-card mode-card-supreme ${s.fps_mode === 1 ? "is-active" : ""}" data-fps="1" aria-pressed="${s.fps_mode === 1}">
-                <span class="mode-badge">${t.perf.supremeBadge}</span>
+                <span class="mode-badge">
+                  <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M14 2 4 14h7l-1 8 10-12h-7z"/></svg>
+                  ${t.perf.supremeBadge}
+                </span>
                 <div class="mode-card-title">${t.perf.supremeTitle}</div>
                 <div class="mode-card-desc">${t.perf.supremeDesc}</div>
               </button>
@@ -93,6 +146,7 @@
       </section>
     `;
 
+    patchReadouts(stage, s);
     stage.querySelectorAll("[data-hz]").forEach((b) => {
       b.onclick = () => setParameter("set_polling_rate", { hz: Number(b.dataset.hz) });
     });

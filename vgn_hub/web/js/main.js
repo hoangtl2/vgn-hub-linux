@@ -86,8 +86,21 @@
     renderRightPanel();
   }
 
+  // null outside a confirmed editor session so entering or reconnecting never ignites.
+  let supremeActive = null;
+  let ignitionTimer;
   function syncSupremeMode() {
-    const active = Boolean(store.connected && store.state?.fps_mode === 1 && store.view === "editor");
+    const mode = store.connected && store.view === "editor" ? store.state?.fps_mode : null;
+    const active = mode === 1;
+    if (active && supremeActive === false) {
+      clearTimeout(ignitionTimer);
+      document.body.classList.add("mode-supreme-igniting");
+      ignitionTimer = setTimeout(() => document.body.classList.remove("mode-supreme-igniting"), 600);
+    } else if (!active && supremeActive) {
+      clearTimeout(ignitionTimer);
+      document.body.classList.remove("mode-supreme-igniting");
+    }
+    supremeActive = mode === 0 || active ? active : null;
     document.body.classList.toggle("mode-supreme", active);
     const pill = document.getElementById("pill-supreme");
     if (pill.hidden === active) pill.hidden = !active;
