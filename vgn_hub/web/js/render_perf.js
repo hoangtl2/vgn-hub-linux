@@ -11,31 +11,72 @@
     return `${Number.isInteger(ms) ? ms.toFixed(1) : Number(ms.toFixed(3))} ms`;
   }
 
+  const scopeTiers = [1000, 2000, 4000, 8000];
+
   function bindPollTest(stage) {
     const pad = stage.querySelector("#poll-test-pad");
     const current = stage.querySelector("#poll-current");
     const peak = stage.querySelector("#poll-peak");
+    const jitter = stage.querySelector("#poll-jitter");
     const graph = pad.querySelector("polyline");
-    const times = [];
-    const samples = [];
-    let maximum = 0;
-    let lastDraw = null;
-    let idle;
+    const fill = pad.querySelector("#poll-fill");
+    const dot = pad.querySelector(".poll-dot");
+    const times = [], deltas = [], samples = [];
+    let maximum = 0, scale = 0, lastDraw = null, lastJitter = null, idle;
+
+    function draw() {
+      const limit = Math.max(1000, store.state.polling_hz, maximum);
+      const next = scopeTiers.find(hz => hz >= limit) || 8000;
+      const y = hz => 100 - Math.min(100, 100 * hz / next);
+      if (scale !== next) {
+        scale = next;
+        for (const hz of scopeTiers) {
+          const line = pad.querySelector(`#poll-ref-${hz}`);
+          line.hidden = hz > scale;
+          line.style.top = y(hz) + "%";
+        }
+      }
+      const x = (samples.length - 1) * 2.5;
+      const points = samples.map((hz, i) => `${i * 2.5},${y(hz)}`).join(" ");
+      graph.setAttribute("points", points);
+      fill.setAttribute("points", points ? `0,100 ${points} ${x},100` : "");
+      dot.hidden = !points;
+      if (points) {
+        dot.style.left = x + "%";
+        dot.style.top = y(samples[samples.length - 1]) + "%";
+      }
+    }
 
     function stop() {
       clearTimeout(idle);
-      times.length = 0;
-      lastDraw = null;
+      times.length = deltas.length = 0;
+      lastDraw = lastJitter = null;
       current.textContent = "0";
+      jitter.textContent = "—";
+      jitter.dataset.level = "";
     }
 
     pad.onpointermove = ev => {
-      const events = ev.getCoalescedEvents ? ev.getCoalescedEvents() : [ev];
-      for (const point of events.length ? events : [ev]) times.push(point.timeStamp);
+      const events = ev.getCoalescedEvents?.();
+      for (const point of events?.length ? events : [ev]) {
+        const dt = point.timeStamp - times[times.length - 1];
+        if (dt > 0 && dt < 25) {
+          deltas.push(dt);
+          if (deltas.length > 40) deltas.shift();
+        }
+        times.push(point.timeStamp);
+      }
       const now = times[times.length - 1];
       while (times[0] < now - 400) times.shift();
       clearTimeout(idle);
       idle = setTimeout(stop, 400);
+      if (deltas.length >= 4 && (lastJitter === null || now - lastJitter >= 40)) {
+        lastJitter = now;
+        const mean = deltas.reduce((sum, dt) => sum + dt, 0) / deltas.length;
+        const sd = Math.sqrt(deltas.reduce((sum, dt) => sum + (dt - mean) ** 2, 0) / deltas.length);
+        jitter.textContent = `±${sd.toFixed(2)} ms`;
+        jitter.dataset.level = sd <= 0.25 ? "tight" : sd <= 1 ? "moderate" : "high";
+      }
       // Allow a short warm-up to avoid a spurious peak from a single interval.
       const elapsed = now - times[0];
       if (elapsed < 50 || (lastDraw !== null && now - lastDraw < 40)) return;
@@ -46,16 +87,230 @@
       peak.textContent = String(maximum);
       samples.push(hz);
       if (samples.length > 41) samples.shift();
-      graph.setAttribute("points", samples.map((rate, i) =>
-        `${i * 5},${29 - 27 * rate / maximum}`).join(" "));
+      draw();
     };
+    pad.onpointerleave = stop;
+    pad.drawScope = draw;
     stage.querySelector("#poll-reset").onclick = () => {
       stop();
       maximum = 0;
       peak.textContent = "0";
       samples.length = 0;
-      graph.setAttribute("points", "");
+      draw();
     };
+    return stop;
+  }
+
+  function bindArena(stage, pane) {
+    const canvas = pane.querySelector("#track-arena-canvas");
+    const ctx = canvas.getContext("2d");
+    const speed = pane.querySelector("#track-speed");
+    const accuracy = pane.querySelector("#track-acc");
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const radius = 18;
+    const trail = [], intervals = [];
+    let width, height, color, targetX, targetY, pointer, frame = null;
+    let visible = !window.IntersectionObserver;
+    let elapsed = 0, hits = 0, lastTime = null, phase = 0;
+    const idleMs = 160;
+
+    function clearPointer() {
+      pointer = null;
+      trail.length = 0;
+      speed.textContent = "0";
+      lastTime = null;
+    }
+
+    // Retain five seconds of active movement, trimming partial intervals exactly.
+    function record(dt, hit) {
+      const previous = intervals[intervals.length - 1];
+      if (previous?.hit === hit) previous.dt += dt;
+      else intervals.push({ dt, hit });
+      elapsed += dt;
+      if (hit) hits += dt;
+      while (elapsed > 5000) {
+        const first = intervals[0];
+        const trim = Math.min(first.dt, elapsed - 5000);
+        elapsed -= trim;
+        if (first.hit) hits -= trim;
+        first.dt -= trim;
+        if (!first.dt) intervals.shift();
+      }
+      const value = Math.round(100 * hits / elapsed) + "%";
+      if (accuracy.textContent !== value) accuracy.textContent = value;
+    }
+
+    function onTarget(point) {
+      return Math.hypot(point.x - targetX, point.y - targetY) <= radius;
+    }
+
+    function drawTarget(x, y, hit) {
+      ctx.strokeStyle = hit ? "#99ffe1" : color;
+      ctx.lineWidth = hit ? 3 : 1.5;
+      ctx.beginPath();
+      ctx.arc(x, y, radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      for (const sign of [-1, 1]) {
+        ctx.moveTo(x + sign * 12, y);
+        ctx.lineTo(x + sign * 24, y);
+        ctx.moveTo(x, y + sign * 12);
+        ctx.lineTo(x, y + sign * 24);
+      }
+      ctx.stroke();
+      ctx.fillStyle = hit ? "#fff" : color;
+      ctx.fillRect(x - 2, y - 2, 4, 4);
+    }
+
+    function drawTrail(now) {
+      while (trail.length && now - trail[0].time > 240) trail.shift();
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      ctx.strokeStyle = color;
+      ctx.lineCap = "round";
+      for (let i = 1; i < trail.length; i++) {
+        const p = trail[i];
+        const life = Math.min(1, 1 - (now - p.time) / 240);
+        ctx.beginPath();
+        ctx.moveTo(trail[i - 1].x, trail[i - 1].y);
+        ctx.lineTo(p.x, p.y);
+        ctx.lineWidth = 8 * life;
+        ctx.globalAlpha = 0.16 * life;
+        ctx.stroke();
+        ctx.lineWidth = 2 * life;
+        ctx.globalAlpha = life;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    function active() {
+      return canvas.isConnected && !pane.hidden && !document.hidden && visible;
+    }
+
+    function schedule() {
+      if (frame === null && active()) frame = requestAnimationFrame(paint);
+    }
+
+    function paint(now) {
+      if (!canvas.isConnected) return dispose();
+      frame = null;
+      if (!active()) return;
+      const dt = lastTime === null ? 0 : Math.max(0, now - lastTime);
+      lastTime = now;
+      if (!motion.matches) phase += dt / 1250;
+      targetX = width / 2 + (motion.matches ? 0 : width * .35 * Math.sin(phase));
+      targetY = height / 2 + (motion.matches ? 0 : height * .32 * Math.sin(2 * phase));
+      if (pointer && now - pointer.time >= idleMs && speed.textContent !== "0") speed.textContent = "0";
+      ctx.clearRect(0, 0, width, height);
+      drawTrail(now);
+      drawTarget(targetX, targetY, pointer && onTarget(pointer));
+      if (!motion.matches || trail.length) schedule();
+    }
+
+    function resize() {
+      if (!active()) return;
+      const rect = canvas.getBoundingClientRect();
+      if (width !== rect.width || height !== rect.height) clearPointer();
+      width = rect.width;
+      height = rect.height;
+      const dpr = Math.min(1.5, window.devicePixelRatio || 1);
+      const w = Math.round(width * dpr), h = Math.round(height * dpr);
+      if (canvas.width !== w) canvas.width = w;
+      if (canvas.height !== h) canvas.height = h;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      color = getComputedStyle(canvas).color;
+      schedule();
+    }
+
+    function sync() {
+      if (!canvas.isConnected) return dispose();
+      if (active()) return resize();
+      if (frame !== null) cancelAnimationFrame(frame);
+      frame = null;
+      clearPointer();
+    }
+
+    canvas.onpointermove = ev => {
+      if (!active() || targetX === undefined) return;
+      const rect = canvas.getBoundingClientRect();
+      const x = ev.clientX - rect.left, y = ev.clientY - rect.top;
+      const dt = ev.timeStamp - pointer?.time;
+      if (dt > 0 && dt < idleMs) {
+        record(dt, onTarget({ x, y }));
+        speed.textContent = String(Math.round(1000 * Math.hypot(x - pointer.x, y - pointer.y) / dt));
+      }
+      pointer = { x, y, time: ev.timeStamp };
+      trail.push(pointer);
+      if (trail.length > 64) trail.shift();
+      schedule();
+    };
+    canvas.onpointerleave = canvas.onpointercancel = () => {
+      clearPointer();
+      schedule();
+    };
+    pane.querySelector("#track-reset").onclick = () => {
+      clearPointer();
+      intervals.length = elapsed = hits = phase = 0;
+      accuracy.textContent = "0%";
+      schedule();
+    };
+
+    const size = window.ResizeObserver && new ResizeObserver(resize);
+    const viewport = window.IntersectionObserver && new IntersectionObserver(entries => {
+      visible = entries[entries.length - 1].isIntersecting;
+      sync();
+    });
+    const removal = new MutationObserver(() => {
+      if (!canvas.isConnected) dispose();
+    });
+    function dispose() {
+      if (frame !== null) cancelAnimationFrame(frame);
+      frame = null;
+      size?.disconnect();
+      viewport?.disconnect();
+      removal.disconnect();
+      window.removeEventListener("resize", resize);
+      document.removeEventListener("visibilitychange", sync);
+      motion.removeEventListener?.("change", sync);
+    }
+    removal.observe(stage, { childList: true });
+    if (size) size.observe(canvas);
+    else window.addEventListener("resize", resize);
+    viewport?.observe(canvas);
+    document.addEventListener("visibilitychange", sync);
+    motion.addEventListener?.("change", sync);
+    return sync;
+  }
+
+  function bindHardwareLab(stage) {
+    const stop = bindPollTest(stage);
+    const scope = stage.querySelector("#lab-pane-scope");
+    const track = stage.querySelector("#lab-pane-track");
+    const tabs = [stage.querySelector("#lab-tab-scope"), stage.querySelector("#lab-tab-track")];
+    function select(index) {
+      scope.hidden = index === 1;
+      track.hidden = !scope.hidden;
+      tabs.forEach((tab, i) => {
+        tab.setAttribute("aria-selected", String(i === index));
+        tab.tabIndex = i === index ? 0 : -1;
+      });
+      if (scope.hidden) {
+        stop();
+        track.syncArena ??= bindArena(stage, track);
+      }
+      track.syncArena?.();
+    }
+    tabs.forEach((tab, i) => {
+      tab.onclick = () => select(i);
+      tab.onkeydown = ev => {
+        if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(ev.key)) return;
+        ev.preventDefault();
+        const index = ev.key === "Home" ? 0 : ev.key === "End" ? 1 : 1 - i;
+        select(index);
+        tabs[index].focus();
+      };
+    });
   }
 
   function bindDebounceTest(stage) {
@@ -83,6 +338,8 @@
   }
 
   function patchReadouts(stage, s) {
+    stage.querySelector("#poll-test-pad")?.drawScope?.();
+    stage.querySelector("#lab-pane-track")?.syncArena?.();
     const meter = stage.querySelector("#battery-impact");
     if (meter) {
       const fast = s.fps_mode === 1;
@@ -268,20 +525,56 @@
             </div>
           </section>
         </div>
-        <section class="card lab-line poll-lab">
-          <div id="poll-test-pad">${t.lab.sweep}
-            <svg viewBox="0 0 200 32" preserveAspectRatio="none" aria-hidden="true">
-              <polyline fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/>
-            </svg>
+        <section class="card poll-lab">
+          <header>
+            <strong id="lab-title">${t.lab.title}</strong>
+            <div role="tablist" aria-labelledby="lab-title">
+              <button role="tab" id="lab-tab-scope" aria-controls="lab-pane-scope" aria-selected="true">${t.lab.tabScope}</button>
+              <button role="tab" id="lab-tab-track" aria-controls="lab-pane-track" aria-selected="false" tabindex="-1">${t.lab.tabTrack}</button>
+            </div>
+          </header>
+          <div id="lab-pane-scope" role="tabpanel" aria-labelledby="lab-tab-scope">
+            <p>${t.lab.sweep}</p>
+            <div id="poll-test-pad">
+              <div class="poll-plot" aria-hidden="true">
+                ${scopeTiers.map(hz =>
+                  `<span class="poll-ref" id="poll-ref-${hz}">${hz / 1000}K</span>`).join("")}
+                <svg class="poll-spark" viewBox="0 0 100 100" preserveAspectRatio="none">
+                  <defs>
+                    <linearGradient id="poll-gradient" x1="0" y1="0" x2="0" y2="1">
+                      <stop stop-color="currentColor" stop-opacity=".38"/>
+                      <stop offset="1" stop-color="currentColor" stop-opacity="0"/>
+                    </linearGradient>
+                  </defs>
+                  <polygon id="poll-fill" fill="url(#poll-gradient)"/>
+                  <polyline id="poll-spark" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+                </svg>
+                <i class="poll-dot" hidden></i>
+              </div>
+            </div>
+            <div class="lab-line">
+              <span>${t.lab.current}<b><span id="poll-cur"><span id="poll-current">0</span></span> Hz</b></span>
+              <span>${t.lab.peak}<b><span id="poll-peak">0</span> Hz</b></span>
+              <span>${t.lab.jitter}<b id="poll-jitter">—</b></span>
+              <button class="seg-btn" id="poll-reset">${t.lab.resetTest}</button>
+            </div>
           </div>
-          <span>${t.lab.current} <b id="poll-current">0</b> Hz</span>
-          <span>${t.lab.peak} <b id="poll-peak">0</b> Hz</span>
-          <button class="seg-btn" id="poll-reset">${t.lab.resetTest}</button>
+          <div id="lab-pane-track" role="tabpanel" aria-labelledby="lab-tab-track" hidden>
+            <p>${t.lab.trackHint}</p>
+            <canvas id="track-arena-canvas" class="track-arena-canvas" aria-label="${t.lab.tabTrack}"></canvas>
+            <div class="lab-line">
+              <span>${t.lab.speed}<b><span id="track-speed">0</span> px/s</b></span>
+              <span>${t.lab.accuracy}<b id="track-acc">0%</b></span>
+              <span>${t.lab.setup}<b><span data-telemetry="activeDpi">${s.dpi_stages[s.active_dpi]?.x ?? 0}</span> DPI · <span data-telemetry="rotation">${s.sensor_rotation}°</span></b></span>
+              <button class="seg-btn" id="track-reset">${t.lab.resetTest}</button>
+            </div>
+          </div>
         </section>
       </section>
     `;
 
-    bindPollTest(stage);
+    bindHardwareLab(stage);
     app.syncHeroAura(app.heroTier(s), false);
     app.mountHeroAura(stage.querySelector("#perf-aura-canvas"), stage.querySelector(".perf-hero"));
     patchReadouts(stage, s);
