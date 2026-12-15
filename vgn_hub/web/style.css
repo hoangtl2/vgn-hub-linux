@@ -2511,3 +2511,97 @@ body:is(.theme-solid, [data-blur="0"], :has(input[type="range"]:active, #rot-dia
   :is(.topbar, .modal-backdrop, .lobby-device-card, .wp-popover) {
   backdrop-filter: none;
 }
+
+/* DPI Lab */
+.dpi-control { margin-top: 12px; }
+.dpi-stepper, .dpi-swatches { display: flex; align-items: center; gap: 5px; }
+.dpi-stepper label { margin-right: auto; font-size: 13px; font-weight: 600; }
+.dpi-stepper .num-input { width: 82px; text-align: center; padding: 6px; font-weight: 700; }
+.dpi-stepper .seg-btn { padding: 0 7px; }
+.dpi-control .range-slider { margin: 12px 0 0; }
+.dpi-ticks {
+  position: relative;
+  margin: 5px 7px 0;
+  height: 26px;
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+.dpi-ticks span { position: absolute; transform: translateX(-50%); }
+.dpi-ticks span:nth-child(5):not(:last-child) { top: 12px; }
+.dpi-ticks span:last-child { transform: translateX(-80%); }
+.dpi-swatches { margin-top: 10px; gap: 7px; flex-wrap: wrap; }
+.dpi-swatch {
+  position: relative;
+  width: 21px;
+  height: 21px;
+  padding: 0;
+  border: 1px solid rgba(255,255,255,.45);
+  border-radius: 50%;
+  cursor: pointer;
+}
+.dpi-swatch[data-swatch="#000000"]::after {
+  content: "";
+  position: absolute;
+  inset: 9px 1px auto;
+  height: 2px;
+  background: #fff;
+  transform: rotate(-45deg);
+}
+.dpi-swatch[aria-pressed="true"] { outline: 2px solid white; outline-offset: 2px; }
+
+/* Button leaders */
+.keybind-connectors {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  fill: none;
+  stroke: rgba(255,255,255,.48);
+  stroke-linejoin: round;
+}
+.keybind-connectors .is-active {
+  stroke: var(--accent-strong);
+  stroke-width: 2;
+  filter: drop-shadow(0 0 3px var(--accent));
+}
+.callout-badge.is-pulsed {
+  border-color: white;
+  box-shadow: 0 0 12px var(--accent);
+  background: var(--accent-control);
+}
+.mouse-hotspot.is-pulsed .hotspot-ring { fill: var(--accent); stroke: white; stroke-width: 3; }
+.mouse-hotspot.is-pulsed .hotspot-dot { fill: white; }
+
+/* Sensor rotation */
+.rotation-right { flex-direction: column; gap: 10px; }
+.rot-modes, .rot-actions { display: flex; justify-content: center; gap: 4px; width: 100%; }
+.rot-modes .tab-btn, .rot-actions button {
+  height: auto;
+  min-height: 32px;
+  justify-content: center;
+  padding: 5px 7px;
+  font-size: 12px;
+  white-space: normal;
+}
+#rot-cal { width: 100%; text-align: center; font-size: 12px; }
+#rot-cal p { color: var(--text-muted); margin: 0 0 8px; line-height: 1.4; }
+#rot-cal-pad {
+  display: block;
+  width: 100%;
+  height: 112px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: linear-gradient(transparent 49%, #ffffff36 50%, transparent 51%), #0b101c;
+  touch-action: none;
+  cursor: crosshair;
+  user-select: none;
+  stroke: var(--accent-strong);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+#rot-progress { display: block; margin: 8px 0; font-variant-numeric: tabular-nums; }
+#rot-apply:disabled { opacity: .55; cursor: default; }
+@media (max-width: 1120px) {
+  .rot-modes, .rot-actions { flex-wrap: wrap; }
+}

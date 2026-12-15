@@ -4,6 +4,26 @@
   const { DEFAULT_DPI_COLORS, store, tr, escHtml, showToast } = app;
   const { rpc } = app;
 
+  const swatches = ["#ff1744", "#ff6d00", "#ffd600", "#00e676", "#00e5ff", "#2979ff", "#9c27b0", "#ffffff", "#000000"];
+
+  function dpiToPos(dpi, min, max) {
+    const pivot = Math.min(3200, max);
+    const value = Math.max(min, Math.min(max, dpi));
+    return Math.round(value <= pivot
+      ? 600 * (value - min) / (pivot - min)
+      : 600 + 400 * (value - pivot) / (max - pivot));
+  }
+
+  function posToDpi(pos, min, max, step) {
+    const pivot = Math.min(3200, max);
+    // The upper segment can span multiple steps per position. Anchor its labeled tick.
+    if (max > 12000 && pos === dpiToPos(12000, min, max)) return 12000;
+    const value = pos <= 600
+      ? min + pos * (pivot - min) / 600
+      : pivot + (pos - 600) * (max - pivot) / 400;
+    return Math.max(min, Math.min(max, Math.round(value / step) * step));
+  }
+
   let dpiSelectTimer = null;
   let pendingDpiStage = null;
   let dpiReqSeq = 0;
@@ -42,8 +62,13 @@
     document.getElementById("dpi-y").hidden = !split;
     for (const axis of ["x", "y"]) {
       document.getElementById(`dpi-${axis}-num`).value = active[axis];
-      document.getElementById(`dpi-${axis}-slider`).value = active[axis];
+      const slider = document.getElementById(`dpi-${axis}-slider`);
+      slider.value = dpiToPos(active[axis], s.dpi_min, s.dpi_max);
+      slider.setAttribute("aria-valuetext", `${active[axis]} DPI`);
     }
+    document.querySelectorAll("[data-swatch]").forEach(btn => {
+      btn.setAttribute("aria-pressed", btn.dataset.swatch === (active.color || "#000000").toLowerCase());
+    });
     document.querySelectorAll("[data-preset]").forEach(btn => {
       btn.classList.toggle("is-active", Number(btn.dataset.preset) === active.x);
     });
@@ -95,6 +120,27 @@
       })
       .join("");
 
+    const ticks = [...new Set([s.dpi_min, 800, 1600, 3200, 12000, s.dpi_max])]
+      .filter(v => v >= s.dpi_min && v <= s.dpi_max)
+      .map(v => `<span style="left:${dpiToPos(v, s.dpi_min, s.dpi_max) / 10}%">${v}</span>`).join("");
+    const axisControls = (axis, label) => {
+      const id = `dpi-${axis}`;
+      const stepButton = sign => `<button class="seg-btn" data-axis="${axis}" data-step="${sign}${s.dpi_step}">${sign}${s.dpi_step}</button>`;
+      return `
+        <div id="${id}" class="dpi-control" ${axis === "y" && !isSplit ? "hidden" : ""}>
+          <div class="dpi-stepper">
+            <label id="${axis === "x" ? "dpi-axis" : "dpi-axis-y"}" for="${id}-num">${label}</label>
+            ${stepButton("-")}
+            <input id="${id}-num" class="num-input" type="number" min="${s.dpi_min}" max="${s.dpi_max}" step="${s.dpi_step}" value="${active[axis]}"/>
+            ${stepButton("+")}
+          </div>
+          <input id="${id}-slider" class="range-slider" type="range" min="0" max="1000" step="1"
+            aria-labelledby="${axis === "x" ? "dpi-axis" : "dpi-axis-y"}" aria-valuetext="${active[axis]} DPI"
+            value="${dpiToPos(active[axis], s.dpi_min, s.dpi_max)}"/>
+          <div class="dpi-ticks" aria-hidden="true">${ticks}</div>
+        </div>`;
+    };
+
     stage.innerHTML = `
       <section class="dpi-hero">
         ${window.VgnMouseSvg.renderBottom({ ledColor: active.color })}
@@ -129,23 +175,11 @@
               </label>
             </div>
 
-            <div style="margin-top:8px;">
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-                <span id="dpi-axis" style="font-weight:600;">${isSplit ? t.dpi.axisX : t.dpi.axisXY}</span>
-                <input id="dpi-x-num" class="num-input" type="number" min="${s.dpi_min}" max="${s.dpi_max}" step="${s.dpi_step}" value="${active.x}" style="width:100px;text-align:right;font-weight:700;"/>
-              </div>
-              <input id="dpi-x-slider" class="range-slider" type="range" min="${s.dpi_min}" max="${s.dpi_max}" step="${s.dpi_step}" value="${active.x}"/>
-              <div style="display:flex;justify-content:space-between;font-size:10.5px;color:var(--text-dim);margin-top:4px;">
-                <span>${s.dpi_min}</span><span>10500</span><span>21000</span><span>31500</span><span>${s.dpi_max}</span>
-              </div>
-            </div>
-
-            <div id="dpi-y" style="margin-top:14px;" ${isSplit ? "" : "hidden"}>
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-                <span style="font-weight:600;">${t.dpi.axisY}</span>
-                <input id="dpi-y-num" class="num-input" type="number" min="${s.dpi_min}" max="${s.dpi_max}" step="${s.dpi_step}" value="${active.y}" style="width:100px;text-align:right;font-weight:700;"/>
-              </div>
-              <input id="dpi-y-slider" class="range-slider" type="range" min="${s.dpi_min}" max="${s.dpi_max}" step="${s.dpi_step}" value="${active.y}"/>
+            ${axisControls("x", isSplit ? t.dpi.axisX : t.dpi.axisXY)}
+            ${axisControls("y", t.dpi.axisY)}
+            <div class="dpi-swatches" role="group" aria-label="${t.dpi.colorLabel}">
+              ${swatches.map(color => `<button class="dpi-swatch" data-swatch="${color}" style="background:${color}"
+                title="${color === "#000000" ? t.dpi.off : color}" aria-pressed="${color === (active.color || "#000000").toLowerCase()}"></button>`).join("")}
             </div>
 
             <div class="cat-heading" style="margin-top:16px;">${t.dpi.presets}</div>
@@ -250,40 +284,51 @@
       }
     };
 
-    const xSlider = document.getElementById("dpi-x-slider");
-    const xNum = document.getElementById("dpi-x-num");
-    const commitDpi = (x, y) => {
-      const clampedX = Math.max(s.dpi_min, Math.min(s.dpi_max, Math.round(x / s.dpi_step) * s.dpi_step));
-      const clampedY = Math.max(s.dpi_min, Math.min(s.dpi_max, Math.round(y / s.dpi_step) * s.dpi_step));
-      const stageIdx = store.state.active_dpi;
-      if (store.state.dpi_stages[stageIdx]) {
-        store.state.dpi_stages[stageIdx].x = clampedX;
-        store.state.dpi_stages[stageIdx].y = clampedY;
-      }
+    const changeAxis = (axis, value, commit = true) => {
+      const idx = store.state.active_dpi;
+      const current = store.state.dpi_stages[idx];
+      current[axis] = Math.max(s.dpi_min, Math.min(s.dpi_max, Math.round(value / s.dpi_step) * s.dpi_step));
+      if (!document.getElementById("xy-toggle").checked) current.y = current.x;
+      dpiReqSeq++;
       syncDpiVisuals();
-      runDpiMutation("set_dpi_stage", { stage: stageIdx, x: clampedX, y: clampedY }, true);
+      if (commit) runDpiMutation("set_dpi_stage", { stage: idx, x: current.x, y: current.y }, true);
     };
 
-    xSlider.oninput = () => {
-      dpiReqSeq++;
-      xNum.value = xSlider.value;
-    };
-    const ySlider = document.getElementById("dpi-y-slider");
-    const yNum = document.getElementById("dpi-y-num");
-    const commitX = x => commitDpi(x, document.getElementById("xy-toggle").checked ? Number(yNum.value) : x);
-    xSlider.onchange = () => commitX(Number(xSlider.value));
-    xNum.onchange = () => commitX(Number(xNum.value));
-    ySlider.oninput = () => {
-      dpiReqSeq++;
-      yNum.value = ySlider.value;
-    };
-    ySlider.onchange = () => commitDpi(Number(xNum.value), Number(ySlider.value));
-    yNum.onchange = () => commitDpi(Number(xNum.value), Number(yNum.value));
+    for (const axis of ["x", "y"]) {
+      const slider = document.getElementById(`dpi-${axis}-slider`);
+      const num = document.getElementById(`dpi-${axis}-num`);
+      const read = () => posToDpi(Number(slider.value), s.dpi_min, s.dpi_max, s.dpi_step);
+      // One native arrow increment can round back to the same low-range DPI.
+      slider.onkeydown = ev => {
+        const direction = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[ev.key];
+        if (!direction) return;
+        ev.preventDefault();
+        changeAxis(axis, Number(num.value) + direction * s.dpi_step);
+      };
+      slider.oninput = () => changeAxis(axis, read(), false);
+      slider.onchange = () => changeAxis(axis, read());
+      num.onchange = () => changeAxis(axis, Number(num.value));
+    }
+    stage.querySelectorAll("[data-step]").forEach(btn => {
+      btn.onclick = () => {
+        const axis = btn.dataset.axis;
+        changeAxis(axis, store.state.dpi_stages[store.state.active_dpi][axis] + Number(btn.dataset.step));
+      };
+    });
+    stage.querySelectorAll("[data-swatch]").forEach(btn => {
+      btn.onclick = () => {
+        const idx = store.state.active_dpi;
+        const color = btn.dataset.swatch;
+        store.state.dpi_stages[idx].color = color;
+        syncDpiVisuals();
+        runDpiMutation("set_dpi_color", { stage: idx, color }, true);
+      };
+    });
 
     stage.querySelectorAll("[data-preset]").forEach((btn) => {
       btn.onclick = () => {
         const v = Number(btn.dataset.preset);
-        commitX(v);
+        changeAxis("x", v);
       };
     });
   }

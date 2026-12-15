@@ -198,6 +198,90 @@
     });
   }
 
+  function swipeAngle(dx, dy) {
+    if (Math.abs(dx) < 60) return null;
+    // Orient both directions left to right before measuring the slope.
+    const degrees = Math.atan2(dy * Math.sign(dx), Math.abs(dx)) * 180 / Math.PI;
+    return Math.max(-45, Math.min(45, Math.round(degrees)));
+  }
+
+  function bindCalibration(stage, t, applyAngle) {
+    const pad = stage.querySelector("#rot-cal-pad");
+    const panel = stage.querySelector("#rot-cal");
+    const wire = stage.querySelector("#wire-wrap");
+    const apply = stage.querySelector("#rot-apply");
+    const modes = stage.querySelectorAll("[data-rot-mode]");
+    const angles = [];
+    let stroke = null;
+    let suggested = 0;
+
+    function selectMode(mode) {
+      panel.hidden = mode !== "cal";
+      wire.hidden = !panel.hidden;
+      modes.forEach(btn => {
+        const active = btn.dataset.rotMode === mode;
+        btn.classList.toggle("is-active", active);
+        btn.setAttribute("aria-pressed", active);
+      });
+    }
+    modes.forEach(btn => btn.onclick = () => selectMode(btn.dataset.rotMode));
+
+    function update() {
+      const count = angles.length;
+      suggested = count ? Math.round(angles.reduce((sum, a) => sum + a, 0) / count) : 0;
+      const label = count ? `${suggested}°` : "—";
+      stage.querySelector("#rot-progress").textContent = `${count}/3 · ${t.suggested} ${label}`;
+      apply.textContent = `${t.apply} ${label}`;
+      apply.disabled = count !== 3;
+    }
+
+    function draw(line, end, x, y) {
+      const rect = pad.getBoundingClientRect();
+      line.setAttribute("x" + end, 100 * (x - rect.left) / rect.width + "%");
+      line.setAttribute("y" + end, 100 * (y - rect.top) / rect.height + "%");
+    }
+    pad.onpointerdown = ev => {
+      if (ev.button !== 0 || stroke || angles.length === 3) return;
+      pad.setPointerCapture(ev.pointerId);
+      const line = document.createElementNS(pad.namespaceURI, "line");
+      stroke = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, line };
+      draw(line, 1, stroke.x, stroke.y);
+      draw(line, 2, stroke.x, stroke.y);
+      pad.append(line);
+    };
+    pad.onpointermove = ev => {
+      if (stroke?.id === ev.pointerId) draw(stroke.line, 2, ev.clientX, ev.clientY);
+    };
+    pad.onpointerup = ev => {
+      if (stroke?.id !== ev.pointerId) return;
+      const value = swipeAngle(ev.clientX - stroke.x, ev.clientY - stroke.y);
+      if (value === null) stroke.line.remove();
+      else {
+        draw(stroke.line, 2, ev.clientX, ev.clientY);
+        angles.push(value);
+        update();
+      }
+      stroke = null;
+    };
+    pad.onlostpointercapture = ev => {
+      if (stroke?.id !== ev.pointerId) return;
+      stroke.line.remove();
+      stroke = null;
+    };
+    stage.querySelector("#rot-retry").onclick = () => {
+      stroke = null;
+      pad.replaceChildren();
+      angles.length = 0;
+      update();
+    };
+    apply.onclick = () => {
+      selectMode("preview");
+      applyAngle(suggested);
+    };
+    selectMode("preview");
+    update();
+  }
+
   function renderRotationPage() {
     const t = tr();
     const s = store.state;
@@ -241,8 +325,21 @@
 
           <div class="rotation-divider" aria-hidden="true"></div>
 
-          <div class="rotation-right" id="wire-wrap">
-            ${window.VgnMouseSvg.renderWireframe({ angle })}
+          <div class="rotation-right">
+            <div class="rot-modes">
+              <button class="tab-btn" data-rot-mode="preview">${t.rotation.preview}</button>
+              <button class="tab-btn" data-rot-mode="cal">${t.rotation.calibrate}</button>
+            </div>
+            <div id="wire-wrap">${window.VgnMouseSvg.renderWireframe({ angle })}</div>
+            <div id="rot-cal" hidden>
+              <p>${t.rotation.swipeHint}</p>
+              <svg id="rot-cal-pad" aria-label="${t.rotation.calibrate}"></svg>
+              <output id="rot-progress" aria-live="polite"></output>
+              <div class="rot-actions">
+                <button class="btn-primary" id="rot-apply"></button>
+                <button class="btn-secondary" id="rot-retry">${t.rotation.retry}</button>
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -278,6 +375,11 @@
         setParameter("set_sensor_rotation", { degrees: targetDeg });
       }
     };
+
+    bindCalibration(stage, t.rotation, degrees => {
+      updatePreview(degrees, true);
+      commitRotation(degrees);
+    });
 
     stage.querySelectorAll("[data-delta]").forEach((btn) => {
       btn.onclick = () => {

@@ -64,6 +64,7 @@ window.VGN_I18N = {
       applyDpi: "Áp dụng",
       presets: "Mức phổ biến Esports",
       colorLabel: "Màu LED nấc",
+      off: "Tắt LED",
       colorOff: "Đèn LED đang tắt (#000000) — nhấp để chọn màu",
       resetColors: "Màu LED mặc định",
       addStage: "+ Thêm nấc",
@@ -108,6 +109,12 @@ window.VGN_I18N = {
     rotation: {
       title: "Sensor Rotation (Xoay góc cảm biến)",
       desc: "Xoay trục cảm biến (-90° đến +90°) để đường di ngang khớp chính xác với góc cầm chuột tự nhiên của bạn.",
+      preview: "Xem trước",
+      calibrate: "Đo góc cầm tự nhiên",
+      swipeHint: "Giữ chuột trái và di ngang 3 lần, mỗi lần ít nhất 60 px theo một trong hai hướng.",
+      suggested: "Gợi ý",
+      apply: "Áp dụng",
+      retry: "Đo lại",
       resetZero: "Đặt về 0°",
     },
     params: {
@@ -281,6 +288,7 @@ window.VGN_I18N = {
       applyDpi: "Apply",
       presets: "Esports Presets",
       colorLabel: "Stage LED Color",
+      off: "Turn LED off",
       colorOff: "LED off (#000000) — click to pick a color",
       resetColors: "Default LED Colors",
       addStage: "+ Add Stage",
@@ -325,6 +333,12 @@ window.VGN_I18N = {
     rotation: {
       title: "Sensor Rotation",
       desc: "Adjust the optical sensor angle (-90° to +90°) to match your natural wrist & grip sweep.",
+      preview: "Preview",
+      calibrate: "Swipe calibration",
+      swipeHint: "Hold the left button and swipe across 3 times, at least 60 px each way. Either direction works.",
+      suggested: "Suggested",
+      apply: "Apply",
+      retry: "Reset",
       resetZero: "Reset to 0°",
     },
     params: {
