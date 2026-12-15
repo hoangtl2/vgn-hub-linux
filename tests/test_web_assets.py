@@ -41,6 +41,11 @@ class WebAssetTests(unittest.TestCase):
             [path.relative_to(WEB).as_posix() for path in (WEB / "js").glob("*.js")],
         )
 
+    def test_mode_artwork(self):
+        for name in ("mode-basic-bg.jpg", "mode-supreme-bg.jpg"):
+            with self.subTest(name=name):
+                self.assertTrue((WEB / "assets" / name).is_file())
+
     def test_packaged_scripts(self):
         with (ROOT / "pyproject.toml").open("rb") as project:
             packages = tomllib.load(project)["tool"]["setuptools"]["package-data"]

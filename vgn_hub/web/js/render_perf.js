@@ -5,18 +5,91 @@
   const { mutate } = app;
 
   let rotCommitTimer = null;
+  function formatIntervalMs(hz) {
+    if (!(hz > 0)) return "—";
+    const ms = 1000 / hz;
+    return `${Number.isInteger(ms) ? ms.toFixed(1) : Number(ms.toFixed(3))} ms`;
+  }
+
+  function patchReadouts(stage, s) {
+    const extreme = s.latency_mode === 1;
+    const toggle = stage.querySelector("#btn-apex-latency");
+    if (toggle) {
+      toggle.textContent = extreme ? tr().perf.extremeOn : tr().perf.extremeOff;
+      toggle.setAttribute("aria-pressed", String(extreme));
+    }
+    const values = {
+      scan: s.fps_mode === 1 ? "≥20K FPS" : "ECO SMART",
+      sensor: s.sensor || "—",
+      polling: `${s.polling_hz} Hz`,
+      interval: formatIntervalMs(s.polling_hz),
+      latency: !extreme ? "STABLE" : s.fps_mode === 1 ? "ULTRA-LOW" : "EXTREME",
+    };
+    stage.querySelectorAll("[data-readout]").forEach(node => {
+      const key = node.dataset.readout;
+      if (node.textContent !== values[key]) node.textContent = values[key];
+      if (key === "interval") node.classList.toggle("is-redline", s.polling_hz >= 4000);
+    });
+  }
+
+  function renderReticle() {
+    const ticks = Array.from({ length: 24 }, (_, i) =>
+      `<path transform="rotate(${i * 15} 150 150)" d="M150 9v${i % 6 ? 6 : 12}"/>`
+    ).join("");
+    return `
+      <svg class="perf-reticle" aria-hidden="true" viewBox="0 0 300 300" fill="none">
+        <defs>
+          <linearGradient id="cryo-metallic" gradientUnits="userSpaceOnUse" x1="60" y1="40" x2="240" y2="260">
+            <stop offset="0%" stop-color="#ffffff"/>
+            <stop offset="22%" stop-color="#67e8f9"/>
+            <stop offset="48%" stop-color="#2563eb"/>
+            <stop offset="62%" stop-color="#0e2240"/>
+            <stop offset="82%" stop-color="#38bdf8"/>
+            <stop offset="100%" stop-color="#ffffff"/>
+          </linearGradient>
+          <linearGradient id="crimson-metallic" gradientUnits="userSpaceOnUse" x1="60" y1="40" x2="240" y2="260">
+            <stop offset="0%" stop-color="#ffffff"/>
+            <stop offset="20%" stop-color="#ff9db0"/>
+            <stop offset="46%" stop-color="#ff1744"/>
+            <stop offset="62%" stop-color="#450516"/>
+            <stop offset="82%" stop-color="#ff2e55"/>
+            <stop offset="100%" stop-color="#ffffff"/>
+          </linearGradient>
+          <linearGradient id="apex-chrome" gradientUnits="userSpaceOnUse" x1="60" y1="40" x2="240" y2="260">
+            <stop offset="0%" stop-color="#ffffff"/>
+            <stop offset="16%" stop-color="#ffd6de"/>
+            <stop offset="38%" stop-color="#ff1744"/>
+            <stop offset="52%" stop-color="#ffffff"/>
+            <stop offset="70%" stop-color="#ff335c"/>
+            <stop offset="84%" stop-color="#6b051c"/>
+            <stop offset="100%" stop-color="#ffffff"/>
+          </linearGradient>
+        </defs>
+        <g class="reticle-outer" stroke-width="1.6">
+          <circle cx="150" cy="150" r="141" stroke-width="1" opacity=".8"/>
+          ${ticks}
+        </g>
+        <circle class="reticle-inner" cx="150" cy="150" r="117" stroke-dasharray="18 6 2 6" opacity=".7"/>
+        <circle class="reticle-sheen" cx="150" cy="150" r="141" pathLength="360" stroke-dasharray="55 125" stroke-linecap="round"/>
+        <path opacity=".6" d="M19 25h12m-6-6v12 M269 25h12m-6-6v12 M19 275h12m-6-6v12 M269 275h12m-6-6v12"/>
+      </svg>`;
+  }
+
   function patchPerformance() {
     const s = store.state;
-    if (!s) return;
     app.patchTelemetry();
+    if (!s) return;
     const stage = document.getElementById("main-stage");
+    patchReadouts(stage, s);
     const choices = {
       hz: s.polling_hz, fps: s.fps_mode, lod: s.lod_code,
       lat: s.latency_mode, deb: s.debounce_ms, sleep: s.sleep_seconds,
     };
     for (const [key, value] of Object.entries(choices)) {
       stage.querySelectorAll(`[data-${key}]`).forEach(btn => {
-        btn.classList.toggle("is-active", Number(btn.dataset[key]) === value);
+        const active = Number(btn.dataset[key]) === value;
+        btn.classList.toggle("is-active", active);
+        if (key === "fps") btn.setAttribute("aria-pressed", String(active));
       });
     }
     const switches = { motion: s.motion_sync, angle: s.angle_snap, ripple: s.ripple_control };
@@ -38,8 +111,26 @@
     const stage = document.getElementById("main-stage");
     const rates = s.polling_options.length ? s.polling_options : [125, 250, 500, 1000, 2000, 4000, 8000];
 
+    // Profiles and wake events can refresh state while the same controls are mounted.
+    const hero = stage.querySelector(".perf-hero");
+    if (hero && hero.lang === store.config.lang && hero.dataset.rates === rates.join(",")) {
+      patchPerformance();
+      return;
+    }
+
     stage.innerHTML = `
-      <section class="dpi-hero">
+      <section class="dpi-hero perf-hero" lang="${store.config.lang}" data-rates="${rates.join(",")}">
+        ${renderReticle()}
+        <dl class="perf-wing wing-left">
+          <dt>SENSOR</dt><dd data-readout="sensor"></dd>
+          <dt>SCAN</dt><dd data-readout="scan"></dd>
+        </dl>
+        <dl class="perf-wing wing-right">
+          <dt>POLLING</dt><dd data-readout="polling"></dd>
+          <dt>INTERVAL</dt><dd data-readout="interval"></dd>
+          <dt>LATENCY</dt><dd data-readout="latency"></dd>
+          <dd><button type="button" id="btn-apex-latency" aria-label="${t.params.extremeMode}"></button></dd>
+        </dl>
         ${window.VgnMouseSvg.renderTop({ ledColor: activeLedColor(), compact: false })}
       </section>
 
@@ -62,17 +153,26 @@
               <span>${t.perf.pollingLow}</span>
               <span>${t.perf.pollingHigh}</span>
             </div>
+            <div class="frame-interval">${t.perf.frameInterval} <strong data-readout="interval"></strong></div>
           </section>
 
           <section class="card">
             <div class="card-title">${t.perf.samplingTitle}</div>
             <div class="card-sub">${t.perf.samplingDesc}</div>
             <div class="sampling-cards">
-              <button class="mode-card ${s.fps_mode === 0 ? "is-active" : ""}" data-fps="0">
+              <button class="mode-card mode-card-basic ${s.fps_mode === 0 ? "is-active" : ""}" data-fps="0" aria-pressed="${s.fps_mode === 0}">
+                <span class="mode-badge">
+                  <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M20 3C17 6 5 3 5 13a7 7 0 0 0 12 5c4-4 3-11 3-15ZM3 22l12-12"/></svg>
+                  ${t.perf.basicBadge}
+                </span>
                 <div class="mode-card-title">${t.perf.basicTitle}</div>
                 <div class="mode-card-desc">${t.perf.basicDesc}</div>
               </button>
-              <button class="mode-card ${s.fps_mode === 1 ? "is-active" : ""}" data-fps="1">
+              <button class="mode-card mode-card-supreme ${s.fps_mode === 1 ? "is-active" : ""}" data-fps="1" aria-pressed="${s.fps_mode === 1}">
+                <span class="mode-badge">
+                  <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M14 2 4 14h7l-1 8 10-12h-7z"/></svg>
+                  ${t.perf.supremeBadge}
+                </span>
                 <div class="mode-card-title">${t.perf.supremeTitle}</div>
                 <div class="mode-card-desc">${t.perf.supremeDesc}</div>
               </button>
@@ -82,6 +182,10 @@
       </section>
     `;
 
+    patchReadouts(stage, s);
+    document.getElementById("btn-apex-latency").onclick = () => {
+      setParameter("set_latency_mode", { mode: store.state.latency_mode === 1 ? 0 : 1 });
+    };
     stage.querySelectorAll("[data-hz]").forEach((b) => {
       b.onclick = () => setParameter("set_polling_rate", { hz: Number(b.dataset.hz) });
     });
@@ -258,7 +362,7 @@
         </section>
 
         <section class="card">
-          <div class="card-title">${t.params.latencyTitle}</div>
+          <div class="card-title">${t.params.latencyTitle} <span class="apex-badge">${t.params.apexSynergy}</span></div>
           <div class="card-sub">${t.params.latencyDesc}</div>
           <div class="pill-choices">
             <button class="choice-btn ${s.latency_mode === 0 ? "is-active" : ""}" data-lat="0">${t.params.stableMode}</button>

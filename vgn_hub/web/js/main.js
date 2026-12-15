@@ -86,7 +86,43 @@
     renderRightPanel();
   }
 
+  // null outside a confirmed editor session so entering or reconnecting never ignites.
+  let previousSupreme = null;
+  let previousApex = null;
+  const ignitionTimers = new Map();
+
+  function syncIgnition(name, active, previous) {
+    if (active === previous) return;
+    clearTimeout(ignitionTimers.get(name));
+    if (active && previous === false) {
+      document.body.classList.add(name);
+      ignitionTimers.set(name, setTimeout(() => document.body.classList.remove(name), 600));
+    } else {
+      document.body.classList.remove(name);
+    }
+  }
+
+  function syncSupremeMode() {
+    const inEditor = Boolean(store.connected) && store.view === "editor";
+    const mode = inEditor ? store.state?.fps_mode : null;
+    const confirmed = mode === 0 || mode === 1;
+    const supremeActive = mode === 1;
+    const apexActive = supremeActive && store.state?.latency_mode === 1;
+    syncIgnition("mode-supreme-igniting", supremeActive, previousSupreme);
+    syncIgnition("mode-apex-igniting", apexActive, previousApex);
+    previousSupreme = confirmed ? supremeActive : null;
+    previousApex = confirmed ? apexActive : null;
+    document.body.classList.toggle("mode-supreme", supremeActive);
+    document.body.classList.toggle("mode-apex", apexActive);
+    const pill = document.getElementById("pill-supreme");
+    if (pill.hidden === inEditor) pill.hidden = !inEditor;
+    const label = document.getElementById("pill-supreme-label");
+    const text = apexActive ? "APEX · 20K + EXTREME" : supremeActive ? "20K · LIVE" : "ECO · SMART";
+    if (label.textContent !== text) label.textContent = text;
+  }
+
   function patchConnection() {
+    syncSupremeMode();
     const t = tr();
     const s = store.state;
     const connected = store.connected && s;
@@ -126,6 +162,8 @@
   }
 
   function patchTelemetry() {
+    syncSupremeMode();
+    if (!store.state) return;
     const values = telemetryValues(store.state);
     document.querySelectorAll("[data-telemetry]").forEach(el => {
       const value = String(values[el.dataset.telemetry]);
@@ -332,5 +370,5 @@
 
   window.addEventListener("DOMContentLoaded", boot);
 
-  Object.assign(app, { renderAll, renderChrome, applyBundle, boot, setUiPrefs, patchConnection, patchTelemetry });
+  Object.assign(app, { renderAll, renderChrome, applyBundle, boot, setUiPrefs, syncSupremeMode, patchConnection, patchTelemetry });
 })();
