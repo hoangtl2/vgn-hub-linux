@@ -231,7 +231,7 @@ class TestGuiConfigAndWallpaper(unittest.TestCase):
         self.assertEqual(out["vid_pid"], "391d:1a25")
         self.assertTrue(out["is_wireless"])
         self.assertEqual(out["model_name"], "Dragonfly 3 Ultra")
-        self.assertEqual(out["sensor"], "PAW3950")
+        self.assertEqual(out["sensor"], "PAW3950 EXTREME")
         self.assertEqual(out["dpi_max"], 42000)
 
 

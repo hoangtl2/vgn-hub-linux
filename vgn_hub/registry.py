@@ -22,7 +22,7 @@ class DeviceSpec:
     event_usage_page: int = 0xFFFF
     event_usage: int = 0x0001
     event_report_id: int = 5
-    sensor: str = "PAW3950"
+    sensor: str = "PAW3950 EXTREME"
     dpi_min: int = 50
     dpi_max: int = 42000
     dpi_step: int = 50
@@ -60,7 +60,7 @@ class DeviceSpec:
 
 
 SUPPORTED_DEVICES: tuple[DeviceSpec, ...] = (
-    # VGN Dragonfly 3 Ultra (PAW3950, 8KHz)
+    # VGN Dragonfly 3 Ultra (PAW3950 EXTREME, 8KHz)
     DeviceSpec(
         vid=VGN_VENDOR_ID,
         pid=0x1028,
@@ -68,7 +68,7 @@ SUPPORTED_DEVICES: tuple[DeviceSpec, ...] = (
         slug="dragonfly-3-ultra",
         protocol_family="vgn-ry-mouse",
         is_wireless_receiver=False,
-        sensor="PAW3950",
+        sensor="PAW3950 EXTREME",
         dpi_min=50,
         dpi_max=42000,
     ),
@@ -79,7 +79,7 @@ SUPPORTED_DEVICES: tuple[DeviceSpec, ...] = (
         slug="dragonfly-3-ultra",
         protocol_family="vgn-ry-mouse",
         is_wireless_receiver=True,
-        sensor="PAW3950",
+        sensor="PAW3950 EXTREME",
         dpi_min=50,
         dpi_max=42000,
     ),
@@ -157,7 +157,7 @@ SUPPORTED_DEVICES: tuple[DeviceSpec, ...] = (
         slug="dragonfly-f1-v5-ultra",
         protocol_family="vgn-ry-mouse",
         is_wireless_receiver=False,
-        sensor="PAW3950",
+        sensor="PAW3950 EXTREME",
         dpi_min=50,
         dpi_max=42000,
     ),
@@ -168,7 +168,7 @@ SUPPORTED_DEVICES: tuple[DeviceSpec, ...] = (
         slug="dragonfly-f1-v5-ultra",
         protocol_family="vgn-ry-mouse",
         is_wireless_receiver=True,
-        sensor="PAW3950",
+        sensor="PAW3950 EXTREME",
         dpi_min=50,
         dpi_max=42000,
     ),
@@ -179,7 +179,7 @@ SUPPORTED_DEVICES: tuple[DeviceSpec, ...] = (
         slug="dragonfly-f2-v2-ultra",
         protocol_family="vgn-ry-mouse",
         is_wireless_receiver=False,
-        sensor="PAW3950",
+        sensor="PAW3950 EXTREME",
         dpi_min=50,
         dpi_max=42000,
     ),
@@ -190,7 +190,7 @@ SUPPORTED_DEVICES: tuple[DeviceSpec, ...] = (
         slug="dragonfly-f2-v2-ultra",
         protocol_family="vgn-ry-mouse",
         is_wireless_receiver=True,
-        sensor="PAW3950",
+        sensor="PAW3950 EXTREME",
         dpi_min=50,
         dpi_max=42000,
     ),

@@ -68,15 +68,15 @@ Hỗ trợ họ giao thức `vgn-ry-mouse` (Vendor ID `391d`):
 
 | Thiết bị | Sensor | DPI tối đa | Polling | USB Wired | Dongle 2.4GHz | Trạng thái |
 |---|---|---|---|---|---|---|
-| **VGN Dragonfly 3 Ultra** | `PAW3950` | `42,000` | `8000Hz` | `391d:1028` | `391d:1a25` | ✅ Đã kiểm chứng |
-| **VGN Dragonfly F1 V5 Ultra** | `PAW3950` | `42,000` | `8000Hz` | `391d:102f` | `391d:1a2b` | 🧪 Cùng giao thức |
-| **VGN Dragonfly F2 V2 Ultra** | `PAW3950` | `42,000` | `8000Hz` | `391d:1048` | `391d:1a41` | 🧪 Cùng giao thức |
+| **VGN Dragonfly 3 Ultra** | `PAW3950 EXTREME` | `42,000` | `8000Hz` | `391d:1028` | `391d:1a25` | ✅ Đã kiểm chứng |
+| **VGN Dragonfly F1 V5 Ultra** | `PAW3950 EXTREME` | `42,000` | `8000Hz` | `391d:102f` | `391d:1a2b` | 🧪 Cùng giao thức |
+| **VGN Dragonfly F2 V2 Ultra** | `PAW3950 EXTREME` | `42,000` | `8000Hz` | `391d:1048` | `391d:1a41` | 🧪 Cùng giao thức |
 | **VGN Dragonfly 3 Pro Max** | `PAW3395` | `36,000` | `8000Hz` | `391d:1004` | `391d:1a04` | 🧪 Cùng giao thức |
 | **VGN Dragonfly Y2 V2 Pro Max** | `PAW3395` | `36,000` | `8000Hz` | `391d:1008` | `391d:1a08` | 🧪 Cùng giao thức |
 | **VGN Dragonfly F1 V2 Pro Max** | `PAW3395` | `36,000` | `8000Hz` | `391d:1015` | `391d:1a13` | 🧪 Cùng giao thức |
 
 > [!NOTE]
-> `PAW3950` hỗ trợ LOD `0.7 / 1 / 2mm`, `PAW3395` hỗ trợ `1 / 2mm`; hiện chỉ hỗ trợ dây USB & receiver 2.4GHz (chưa hỗ trợ Bluetooth).
+> `PAW3950 EXTREME` hỗ trợ LOD `0.7 / 1 / 2mm`, `PAW3395` hỗ trợ `1 / 2mm`; hiện chỉ hỗ trợ dây USB & receiver 2.4GHz (chưa hỗ trợ Bluetooth).
 
 ---
 

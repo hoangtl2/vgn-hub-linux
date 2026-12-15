@@ -77,7 +77,7 @@
 
   function patchPerformance() {
     const s = store.state;
-    app.patchTelemetry();
+    app.patchTelemetry(); // Also syncs the aura and detects confirmed upgrades.
     if (!s) return;
     const stage = document.getElementById("main-stage");
     patchReadouts(stage, s);
@@ -114,12 +114,14 @@
     // Profiles and wake events can refresh state while the same controls are mounted.
     const hero = stage.querySelector(".perf-hero");
     if (hero && hero.lang === store.config.lang && hero.dataset.rates === rates.join(",")) {
+      app.mountHeroAura(stage.querySelector("#perf-aura-canvas"), hero);
       patchPerformance();
       return;
     }
 
     stage.innerHTML = `
       <section class="dpi-hero perf-hero" lang="${store.config.lang}" data-rates="${rates.join(",")}">
+        <canvas id="perf-aura-canvas" class="perf-aura-canvas" aria-hidden="true"></canvas>
         ${renderReticle()}
         <dl class="perf-wing wing-left">
           <dt>SENSOR</dt><dd data-readout="sensor"></dd>
@@ -182,6 +184,8 @@
       </section>
     `;
 
+    app.syncHeroAura(app.heroTier(s), false);
+    app.mountHeroAura(stage.querySelector("#perf-aura-canvas"), stage.querySelector(".perf-hero"));
     patchReadouts(stage, s);
     document.getElementById("btn-apex-latency").onclick = () => {
       setParameter("set_latency_mode", { mode: store.state.latency_mode === 1 ? 0 : 1 });

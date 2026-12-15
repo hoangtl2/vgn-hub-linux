@@ -22,6 +22,14 @@ class TestRegistryAndWaybar(unittest.TestCase):
         runtime = self.enterContext(tempfile.TemporaryDirectory())
         self.enterContext(patch.dict("os.environ", XDG_RUNTIME_DIR=runtime))
 
+    def test_sensor_lod_options(self):
+        ultra = find_device_spec(0x391D, 0x1028)
+        pro = find_device_spec(0x391D, 0x1004)
+        self.assertEqual(ultra.sensor, "PAW3950 EXTREME")
+        self.assertEqual(ultra.lod_options, ((0, "0.7mm"), (1, "1mm"), (2, "2mm")))
+        self.assertEqual(pro.sensor, "PAW3395")
+        self.assertEqual(pro.lod_options, ((0, "1mm"), (1, "2mm")))
+
     def test_cache_validity(self):
         battery = BatteryInfo(64, True, False, True, "Mouse", "391d:1a25")
         write_battery_cache(battery, "receiver", now=100)

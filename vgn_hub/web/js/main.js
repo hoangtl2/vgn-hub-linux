@@ -108,6 +108,10 @@
     const confirmed = mode === 0 || mode === 1;
     const supremeActive = mode === 1;
     const apexActive = supremeActive && store.state?.latency_mode === 1;
+    const ignite = (supremeActive && previousSupreme === false) ||
+      (apexActive && previousApex === false);
+    if (!inEditor || !confirmed) app.unmountHeroAura();
+    else app.syncHeroAura(app.heroTier(store.state), ignite);
     syncIgnition("mode-supreme-igniting", supremeActive, previousSupreme);
     syncIgnition("mode-apex-igniting", apexActive, previousApex);
     previousSupreme = confirmed ? supremeActive : null;
@@ -207,6 +211,7 @@
   }
 
   function renderStage() {
+    if (store.page !== "performance" || !store.connected || !store.state) app.unmountHeroAura();
     const stage = document.getElementById("main-stage");
     if (!store.connected || !store.state) {
       stage.classList.remove("stage-split");

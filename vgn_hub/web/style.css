@@ -1,4 +1,6 @@
 :root {
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --bg-base: rgba(24, 15, 29, 0.84);
   --bg-card: rgba(255, 255, 255, 0.06);
   --bg-card-hover: rgba(255, 255, 255, 0.11);
@@ -1139,7 +1141,15 @@ body.mode-supreme .poll-bar:is([data-hz="2000"], [data-hz="4000"], [data-hz="800
 .perf-hero {
   isolation: isolate;
   overflow: hidden;
-  background: radial-gradient(ellipse 130px 26px at 50% 87%, rgba(103, 232, 249, 0.24), transparent 72%);
+  background: transparent;
+}
+.perf-aura-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -2;
+  pointer-events: none;
 }
 .perf-hero .mouse-photo-img {
   filter: drop-shadow(0 0 5px rgba(224, 242, 254, 0.28)) drop-shadow(0 0 18px rgba(56, 189, 248, 0.45)) drop-shadow(0 14px 22px rgba(0, 0, 0, 0.62));
@@ -1182,11 +1192,6 @@ body.mode-supreme .poll-bar:is([data-hz="2000"], [data-hz="4000"], [data-hz="800
 }
 .perf-wing dd + dt { margin-top: 14px; }
 body:not(.mode-supreme) #btn-apex-latency { display: none; }
-body.mode-supreme .perf-hero {
-  background:
-    linear-gradient(transparent, #ffe4ecbb, transparent) center / 1px 96% no-repeat,
-    radial-gradient(ellipse 145px 22px at 50% 87%, #fff5f799, #ff17445c 38%, transparent 80%);
-}
 body.mode-supreme .perf-hero .mouse-photo-img {
   filter: drop-shadow(0 0 5px rgba(255, 255, 255, 0.42)) drop-shadow(0 0 18px rgba(255, 28, 74, 0.78)) drop-shadow(0 16px 24px rgba(0, 0, 0, 0.68));
 }
@@ -1318,11 +1323,6 @@ body.mode-apex .topbar::after {
   background: linear-gradient(90deg, transparent, #ff1744 30%, #fff, #ff1744 70%, transparent);
   box-shadow: 0 0 10px #ff1744;
 }
-body.mode-apex .perf-hero {
-  background:
-    radial-gradient(ellipse 144px 17px at 50% 87%, transparent 36%, #fff9 43%, #ffabc079 49%, #ff17444d 58%, transparent 80%),
-    linear-gradient(122deg, transparent 43%, #ff335c16 49%, rgba(255, 255, 255, .24) 50%, #ffb6c51c 51%, transparent 57%) center / 80% 100% no-repeat;
-}
 body.mode-apex .perf-hero .mouse-photo-img {
   filter: drop-shadow(0 0 4px rgba(255, 255, 255, 0.78)) drop-shadow(0 0 14px rgba(255, 42, 85, 0.92)) drop-shadow(0 0 32px rgba(255, 23, 68, 0.52)) drop-shadow(0 16px 26px rgba(0, 0, 0, 0.72));
 }
@@ -1352,17 +1352,15 @@ body.mode-apex :is(#btn-apex-latency, .apex-badge) {
 @keyframes reticle-turn { to { transform: rotate(360deg); } }
 @keyframes live-pulse { to { opacity: .55; transform: scale(.8); } }
 @keyframes hud-lock { from { transform: scale(1.02); } to { transform: scale(1); } }
-@keyframes hud-wave {
-  from { transform: scale(.75); opacity: .9; }
-  to { transform: scale(1.35); opacity: 0; }
-}
-
 @media (prefers-reduced-motion: no-preference) {
-  .mode-card-supreme.is-active { background-size: cover, cover, 250% 100%; animation: edge-sheen 5s ease-in-out infinite alternate; }
+  .mode-card-supreme.is-active { background-size: cover, cover, 250% 100%; animation: edge-sheen 5s var(--ease-in-out) infinite alternate; }
   .mode-card:is(:hover, .is-active) { transform: translateY(-2px); }
-  .mode-card:active { transform: translateY(0); }
+  button:enabled:active {
+    transform: scale(0.98);
+    transition: transform 120ms var(--ease-out);
+  }
   .perf-wing, .perf-reticle, .perf-hero .mouse-photo-wrap {
-    transition: opacity 240ms, transform 300ms ease-out;
+    transition: opacity 240ms, transform 300ms var(--ease-out);
   }
   body.mode-supreme .live-dot { animation: live-pulse 1.6s ease-in-out infinite alternate; }
   body.mode-apex .live-dot { animation-duration: .95s; }
@@ -1379,18 +1377,6 @@ body.mode-apex :is(#btn-apex-latency, .apex-badge) {
   body.mode-supreme-igniting .topbar::after {
     background: linear-gradient(90deg, #ef233c88 40%, #ff2847 48%, white 50%, #ff2847 52%, #ef233c88 60%) 100% 0 / 250% 100%;
     animation: hud-sheen 500ms ease-out reverse;
-  }
-  body.mode-apex-igniting .perf-hero::before,
-  body.mode-supreme-igniting .perf-hero::before {
-    content: "";
-    position: absolute;
-    z-index: -1;
-    width: 240px;
-    height: 240px;
-    border-radius: 50%;
-    border: 1px solid var(--accent-strong);
-    box-shadow: 0 0 8px var(--accent-glow);
-    animation: hud-wave 520ms ease-out forwards;
   }
   body.mode-supreme-igniting :is(.perf-hero, .card, .telemetry-card)::after {
     animation: hud-lock 440ms ease-out;
@@ -1476,9 +1462,6 @@ body.mode-apex :is(#btn-apex-latency, .apex-badge) {
   border-color: var(--border-strong);
 }
 
-.rot-step-btn:active {
-  transform: scale(0.97);
-}
 
 .dial-stage {
   display: flex;

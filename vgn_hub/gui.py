@@ -142,7 +142,7 @@ class DemoMouseSession:
             battery=100,
             profile=self._profile,
             profile_count=4,
-            sensor="PAW3950",
+            sensor="PAW3950 EXTREME",
             dpi_min=50,
             dpi_max=42000,
             dpi_step=50,
